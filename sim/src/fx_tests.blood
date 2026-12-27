@@ -1,0 +1,103 @@
+namespace sim;
+
+// Blood-owned effects tests (pure core, VM-safe).
+
+fn fx_world(seed: u32) -> World {
+    new_world_sized(seed, 16, 12, 16)
+}
+
+fn fx_put(mut w: World, x: i32, y: i32, z: i32, m: u8) {
+    let _ = set_cell_w(mut w, x, y, z, m.to_u32())
+}
+
+test "fx: lost gunpowder cluster near fire spawns particles, waves and trauma" {
+    let w = fx_world(301)
+    let _ = fill_box(mut w, 6, 2, 6, 7, 3, 7, GUNPOWDER.to_u32(), 0)
+    fx_put(mut w, 5, 2, 6, FIRE)
+    fx_put(mut w, 5, 2, 7, FIRE)
+    let _ = fx_update_w(mut w, 16000, 0, 16, 8, 64, 65536)
+    assert w.fx.has_prev
+    // Remove the gunpowder cluster and add more fire so the detector fires.
+    let _ = fill_box(mut w, 6, 2, 6, 7, 3, 7, AIR.to_u32(), 2)
+    fx_put(mut w, 5, 3, 6, FIRE)
+    fx_put(mut w, 5, 3, 7, FIRE)
+    fx_put(mut w, 4, 2, 6, FIRE)
+    fx_put(mut w, 4, 2, 7, FIRE)
+    let before = w.fx.count
+    let _ = fx_update_w(mut w, 16000, 16, 16, 8, 64, 65536)
+    assert w.fx.explosion_count >= 1
+    assert w.fx.wave_n >= 1
+    assert w.fx.trauma > 0.0
+    assert w.fx.flash > 0.0
+    assert w.fx.ca_pulse > 0.0
+    assert w.fx.count > before
+}
+
+test "fx: particles integrate and expire" {
+    let w = new_world_sized(302, 8, 8, 8)
+    fx_explode_w(mut w, 4.0, 4.0, 4.0, 1.5, 0)
+    assert w.fx.count > 0
+    let x0 = w.fx.particles[0]
+    let y0 = w.fx.particles[1]
+    let z0 = w.fx.particles[2]
+    let _ = fx_update_w(mut w, 50000, 50, 16, 8, 64, 65536)
+    assert w.fx.count > 0
+    let moved = w.fx.particles[0] != x0 || w.fx.particles[1] != y0 || w.fx.particles[2] != z0
+    assert moved
+    let t: u32 = 0
+    while t < 20 && w.fx.count > 0 {
+        p_update(mut w, 0.5)
+        t += 1
+    }
+    assert w.fx.count == 0
+}
+
+test "fx: particle pool never exceeds capacity" {
+    let w = fx_world(303)
+    assert w.fx.cap == 2048
+    w.fx.count = w.fx.cap - 5
+    fx_explode_w(mut w, 8.0, 6.0, 8.0, 1.5, 1)
+    assert w.fx.count <= w.fx.cap
+    fx_explode_w(mut w, 8.0, 6.0, 8.0, 1.5, 1)
+    assert w.fx.count <= w.fx.cap
+    assert w.fx.count <= 2048
+}
+
+test "fx: projection returns heat and wave counts" {
+    let w = fx_world(304)
+    fx_put(mut w, 8, 6, 8, FIRE)
+    fx_put(mut w, 9, 6, 8, FIRE)
+    fx_put(mut w, 8, 7, 8, FIRE)
+    fx_put(mut w, 9, 7, 8, FIRE)
+    let _ = fx_update_w(mut w, 16000, 0, 16, 8, 64, 65536)
+    assert w.fx.hot_n >= 1
+    fx_explode_w(mut w, 8.0, 6.0, 8.0, 6.0, 0)
+    assert w.fx.wave_n >= 1
+    let cam: [f32; 16] = [8.0, 6.0, -20.0, 0.5773503, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+    let packed = fx_project_w(mut w, 800, 600, cam)
+    let hc = packed & 0xFFFF
+    let wc = (packed >> 16) & 0xFFFF
+    assert hc >= 1
+    assert wc >= 1
+    assert w.fx.heat_count == hc
+    assert w.fx.wave_count == wc
+}
+
+test "fx: fx_reset clears particles, waves, impulses and frame" {
+    let w = fx_world(305)
+    fx_explode_w(mut w, 8.0, 6.0, 8.0, 6.0, 0)
+    let _ = fx_update_w(mut w, 16000, 0, 16, 8, 64, 65536)
+    assert w.fx.count > 0
+    fx_reset_w(mut w)
+    assert w.fx.count == 0
+    assert w.fx.wave_n == 0
+    assert w.fx.hot_n == 0
+    assert w.fx.explosion_count == 0
+    assert w.fx.trauma == 0.0
+    assert w.fx.flash == 0.0
+    assert w.fx.ca_pulse == 0.0
+    assert w.fx.heat_count == 0
+    assert w.fx.wave_count == 0
+    assert w.fx.frame[0] == 0.0
+    assert w.fx.frame[64] == 0.0
+}

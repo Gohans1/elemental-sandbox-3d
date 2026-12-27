@@ -1,8 +1,8 @@
-﻿Package {
+Package {
     name: "elemental-sim"
     src: "."
     entry: "sim.root"
     caps: []
     test_caps: []
-    ffi: Ffi { symbols: ["sim_*"] }
+    ffi: Ffi { symbols: ["sim_*", "fx_*", "scene_*"] }
 }

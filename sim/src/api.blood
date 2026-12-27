@@ -1,0 +1,229 @@
+namespace sim;
+
+// Plain Blood API for the app package (an @export root cannot be called from Blood).
+// The wasm exports in lib.blood / fx.blood / scene.blood wrap the same helpers.
+
+pub fn api_init(seed: u32) -> u64 {
+    std.hot.box_new<World>(new_world(seed))
+}
+
+pub fn api_reset(handle: u64) {
+    std.hot.with_box_mut<World, ()>(handle, { w => reset_world(mut w) })
+}
+
+pub fn api_step(handle: u64, steps: u32) {
+    std.hot.with_box_mut<World, ()>(handle, { w => step_n(mut w, steps) })
+}
+
+pub fn api_place(handle: u64, x: i32, y: i32, z: i32, material: u32, radius: u32, mode: u32) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w => place_sphere(mut w, x, y, z, material, radius, mode) })
+}
+
+pub fn api_place_box(handle: u64, x0: i32, y0: i32, z0: i32, x1: i32, y1: i32, z1: i32, material: u32, mode: u32) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w => fill_box(mut w, x0, y0, z0, x1, y1, z1, material, mode) })
+}
+
+pub fn api_raycast(handle: u64, ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32, max_dist: f32) -> u64 {
+    std.hot.with_box_mut<World, u64>(handle, { w => raycast(w, ox, oy, oz, dx, dy, dz, max_dist) })
+}
+
+pub fn api_copy_grid(handle: u64, out_ptr: u32, out_len: u32) -> u32 needs { std.Unsafe } {
+    if out_len.to_u64() < N { return 0 }
+    std.hot.with_box_mut<World, u32>(handle, { w =>
+        let p = std.ffi.MutPtr.from_raw<u8>(out_ptr.to_u64())
+        copy_grid_to(w, p)
+    })
+}
+
+pub fn api_count(handle: u64, material: u32) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w => count_mat(w, material) })
+}
+
+pub fn api_count_all(handle: u64, out_ptr: u32, out_len: u32) -> u32 needs { std.Unsafe } {
+    std.hot.with_box_mut<World, u32>(handle, { w =>
+        let p = std.ffi.MutPtr.from_raw<u32>(out_ptr.to_u64())
+        count_all_to(w, p, out_len)
+    })
+}
+
+pub fn api_tick(handle: u64) -> u64 {
+    std.hot.with_box_mut<World, u64>(handle, { w => w.tick })
+}
+
+pub fn api_get_cell(handle: u64, x: i32, y: i32, z: i32) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w => get_cell_w(w, x, y, z) })
+}
+
+pub fn api_set_cell(handle: u64, x: i32, y: i32, z: i32, material: u32) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w => set_cell_w(mut w, x, y, z, material) })
+}
+
+pub fn api_scene_diorama(handle: u64) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w => scene_diorama_w(mut w) })
+}
+
+pub fn api_scene_preset(handle: u64, preset: u32) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w => scene_preset_w(mut w, preset) })
+}
+
+pub fn api_fx_init(handle: u64, particles_ptr: u32, frame_ptr: u32, stats_ptr: u32) -> u32 needs { std.Unsafe } {
+    std.hot.with_box_mut<World, u32>(handle, { w => fx_init_w(mut w, particles_ptr, frame_ptr, stats_ptr) })
+}
+
+pub fn api_fx_reset(handle: u64) -> u32 needs { std.Unsafe } {
+    std.hot.with_box_mut<World, u32>(handle, { w =>
+        fx_reset_w(mut w)
+        fx_copy_out(w)
+        0u32
+    })
+}
+
+pub fn api_fx_update(handle: u64, dt_us: u32, time_ms: u32, max_heat: u32, max_waves: u32, spawn_budget: u32, rate_q16: u32) -> u32 needs { std.Unsafe } {
+    std.hot.with_box_mut<World, u32>(handle, { w =>
+        let n = fx_update_w(mut w, dt_us, time_ms, max_heat, max_waves, spawn_budget, rate_q16)
+        fx_copy_out(w)
+        n
+    })
+}
+
+pub fn api_fx_project(handle: u64, width: u32, height: u32, cam_ptr: u32) -> u32 needs { std.Unsafe } {
+    std.hot.with_box_mut<World, u32>(handle, { w =>
+        let cam: [f32; 16] = [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+        let p = std.ffi.Ptr.from_raw<f32>(cam_ptr.to_u64())
+        let mut_i: u64 = 0
+        while mut_i < 16u64 {
+            cam[mut_i] = p.read_at(mut_i)
+            mut_i += 1
+        }
+        let r = fx_project_w(mut w, width, height, cam)
+        fx_copy_out(w)
+        r
+    })
+}
+
+pub fn api_fx_explode(handle: u64, x: f32, y: f32, z: f32, power: f32, kind: u32) -> u32 needs { std.Unsafe } {
+    std.hot.with_box_mut<World, u32>(handle, { w =>
+        fx_explode_w(mut w, x, y, z, power, kind)
+        fx_copy_out(w)
+        w.fx.explosion_count
+    })
+}
+
+pub fn api_fx_particles_ptr(handle: u64) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w => w.fx.particles_ptr })
+}
+
+pub fn api_fx_frame_ptr(handle: u64) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w => w.fx.frame_ptr })
+}
+
+pub fn api_fx_stats_ptr(handle: u64) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w => w.fx.stats_ptr })
+}
+
+// ---------------------------------------------------------------- slice-based helpers for the app package
+// The app owns its buffers as Blood arrays; these copy into caller slices without raw pointers.
+
+pub fn api_copy_grid_slice(handle: u64, mut out: [u8]) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w =>
+        let n = std.num.min(out.len(), w.n)
+        let i: u64 = 0
+        while i < n {
+            out[i] = w.grid[i]
+            i += 1
+        }
+        n.to_u32()
+    })
+}
+
+pub fn api_count_all_slice(handle: u64, mut out: [u32]) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w =>
+        let lim = std.num.min(out.len(), 108u64)
+        let k: u64 = 0
+        while k < lim {
+            out[k] = 0
+            k += 1
+        }
+        let i: u64 = 0
+        while i < w.n {
+            let m = w.grid[i].to_u64()
+            if m < lim {
+                out[m] += 1
+            }
+            i += 1
+        }
+        lim.to_u32()
+    })
+}
+
+pub fn api_fx_init_mem(handle: u64) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w =>
+        w.fx.particles_ptr = 0
+        w.fx.frame_ptr = 0
+        w.fx.stats_ptr = 0
+        fx_reset_w(mut w)
+        1u32
+    })
+}
+
+pub fn api_fx_reset_mem(handle: u64) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w =>
+        fx_reset_w(mut w)
+        0u32
+    })
+}
+
+pub fn api_fx_update_mem(handle: u64, dt_us: u32, time_ms: u32, max_heat: u32, max_waves: u32, spawn_budget: u32, rate_q16: u32) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w => fx_update_w(mut w, dt_us, time_ms, max_heat, max_waves, spawn_budget, rate_q16) })
+}
+
+pub fn api_fx_project_mem(handle: u64, width: u32, height: u32, cam: [f32]) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w => fx_project_w(mut w, width, height, cam) })
+}
+
+pub fn api_fx_explode_mem(handle: u64, x: f32, y: f32, z: f32, power: f32, kind: u32) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w =>
+        fx_explode_w(mut w, x, y, z, power, kind)
+        w.fx.explosion_count
+    })
+}
+
+pub fn api_fx_copy_particles(handle: u64, mut out: [f32]) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w =>
+        let n = std.num.min(out.len(), (w.fx.count * FX_STRIDE).to_u64())
+        let i: u64 = 0
+        while i < n {
+            out[i] = w.fx.particles[i]
+            i += 1
+        }
+        n.to_u32()
+    })
+}
+
+pub fn api_fx_copy_frame(handle: u64, mut out: [f32]) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w =>
+        let n = std.num.min(out.len(), FX_FRAME_FLOATS.to_u64())
+        let i: u64 = 0
+        while i < n {
+            out[i] = w.fx.frame[i]
+            i += 1
+        }
+        n.to_u32()
+    })
+}
+
+pub fn api_fx_stats(handle: u64, mut out: [u32]) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w =>
+        let n = std.num.min(out.len(), 8u64)
+        let i: u64 = 0
+        while i < n {
+            out[i] = w.fx.stats[i]
+            i += 1
+        }
+        n.to_u32()
+    })
+}
+
+pub fn api_fx_particle_count(handle: u64) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w => w.fx.count })
+}

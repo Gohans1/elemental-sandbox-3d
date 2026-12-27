@@ -1,7 +1,7 @@
 namespace sim;
 
 // Blood-owned effects simulation: detector, particle pool, emission, explosions, projection.
-// Mirrors web/src/effects/detector.js + particles.js + effects.js.
+// Port of the former JS detector.js + particles.js + effects.js simulation side.
 
 pub const FX_CAP: u32 = 2048;
 pub const FX_STRIDE: u32 = 20;
@@ -11,9 +11,34 @@ pub const FX_MAX_CLUSTERS: u32 = 8;
 pub const FX_MAX_HEAT: u32 = 16;
 pub const FX_MAX_WAVES: u32 = 8;
 pub const FX_WAVE_STRIDE: u32 = 8;
+pub const FX_FRAME_FLOATS: u32 = 128;
+
+// Candidate keys
+const K_FIRE: u32 = 0;
+const K_LAVA: u32 = 1;
+const K_MOLTEN: u32 = 2;
+const K_WATER: u32 = 3;
+const K_STEAM: u32 = 4;
+const K_ACID: u32 = 5;
+const K_CRYSTAL: u32 = 6;
+const K_URANIUM: u32 = 7;
+const K_SAND: u32 = 8;
+const K_SMOKE: u32 = 9;
+
+// Particle kinds
+const P_SPARK: f32 = 0.0;
+const P_SMOKE: f32 = 1.0;
+const P_STEAM: f32 = 2.0;
+const P_DROPLET: f32 = 3.0;
+const P_BUBBLE: f32 = 4.0;
+const P_MOTE: f32 = 5.0;
+const P_DUST: f32 = 6.0;
+const P_RING: f32 = 7.0;
+const P_GLOW: f32 = 8.0;
+
+const FX_TAU: f32 = 6.2831853;
 
 pub struct Fx {
-    arena_handle: u64,
     particles_ptr: u32,
     frame_ptr: u32,
     stats_ptr: u32,
@@ -47,6 +72,9 @@ pub struct Fx {
     csz: Vec<f32>,
     ccnt: Vec<u32>,
     ckind: Vec<u8>,
+    particles: Vec<f32>,
+    frame: Vec<f32>,
+    stats: Vec<u32>,
     trauma: f32,
     flash: f32,
     ca_pulse: f32,
@@ -73,7 +101,6 @@ pub fn new_fx(w: i32, h: i32, d: i32) -> Fx {
     let bz_n = (d + 7) / 8
     let bin_floats = (bx_n * by_n * bz_n * 4).to_u64()
     Fx {
-        arena_handle: 0,
         particles_ptr: 0,
         frame_ptr: 0,
         stats_ptr: 0,
@@ -107,6 +134,9 @@ pub fn new_fx(w: i32, h: i32, d: i32) -> Fx {
         csz: std.Vec.filled<f32>(FX_MAX_CLUSTERS.to_u64(), 0.0),
         ccnt: std.Vec.filled<u32>(FX_MAX_CLUSTERS.to_u64(), 0u32),
         ckind: std.Vec.zeroed_u8(FX_MAX_CLUSTERS.to_u64()),
+        particles: std.Vec.filled<f32>((FX_CAP * FX_STRIDE).to_u64(), 0.0),
+        frame: std.Vec.filled<f32>(FX_FRAME_FLOATS.to_u64(), 0.0),
+        stats: std.Vec.filled<u32>(8u64, 0u32),
         trauma: 0.0,
         flash: 0.0,
         ca_pulse: 0.0,
@@ -125,18 +155,6 @@ pub fn new_fx(w: i32, h: i32, d: i32) -> Fx {
         width: 1,
         height: 1,
     }
-}
-
-pub fn fx_ensure(mut w: World) {
-    if w.fx.arena_handle != 0 { return }
-    let arena = std.arena.SlabArena.with_min_bytes(170000)
-    let particles_ptr = arena.alloc_bytes((FX_CAP * FX_STRIDE * 4).to_u64(), 16).to_u32()
-    let frame_ptr = arena.alloc_bytes(128 * 4, 16).to_u32()
-    let stats_ptr = arena.alloc_bytes(8 * 4, 16).to_u32()
-    w.fx.arena_handle = std.hot.box_new<std.arena.SlabArena>(move arena)
-    w.fx.particles_ptr = particles_ptr
-    w.fx.frame_ptr = frame_ptr
-    w.fx.stats_ptr = stats_ptr
 }
 
 pub fn fx_reset_w(mut w: World) {
@@ -174,25 +192,1011 @@ pub fn fx_reset_w(mut w: World) {
         prev[i] = 0
         i += 1
     }
+    let fr = w.fx.frame.view_of_mut()
+    let f: u64 = 0
+    while f < FX_FRAME_FLOATS.to_u64() {
+        fr[f] = 0.0
+        f += 1
+    }
 }
 
-pub fn fx_write_stats(w: World) needs { std.Unsafe } {
-    provide { std.Unsafe } {
+// ---------------------------------------------------------------- RNG
+
+fn fx_rand(mut w: World) -> f32 {
+    // Effects LCG (matches the former JS Effects._rand).
+    let n = std.u32.wrapping_add(std.u32.wrapping_mul(w.fx.fx_rng, 1664525u32), 1013904223u32)
+    w.fx.fx_rng = n
+    n.to_f32() / 4294967296.0
+}
+
+fn det_rand(mut w: World) -> f32 {
+    // Detector LCG (matches the former JS Detector._rand).
+    let n = std.u32.wrapping_add(std.u32.wrapping_mul(w.fx.det_rng, 1664525u32), 1013904223u32)
+    w.fx.det_rng = n
+    n.to_f32() / 4294967296.0
+}
+
+fn pool_rand(mut w: World) -> f32 {
+    // Particle pool xorshift32 (matches the former JS ParticlePool.rand).
+    let x = w.fx.rng
+    let y = x ^ (x << 13)
+    let z = y ^ (y >> 17)
+    let q = z ^ (z << 5)
+    w.fx.rng = q
+    q.to_f32() / 4294967296.0
+}
+
+// ---------------------------------------------------------------- particle pool
+
+fn p_write(mut w: World, slot: u32, kind: f32, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, size: f32, life: f32, r: f32, g: f32, b: f32, alpha: f32, param: f32, growth: f32) {
+    let seed = pool_rand(mut w)
+    let o = (slot * FX_STRIDE).to_u64()
+    let d = w.fx.particles.view_of_mut()
+    d[o] = x
+    d[o + 1] = y
+    d[o + 2] = z
+    d[o + 3] = size
+    d[o + 4] = r
+    d[o + 5] = g
+    d[o + 6] = b
+    d[o + 7] = alpha
+    d[o + 8] = kind
+    d[o + 9] = 0.0
+    d[o + 10] = seed
+    d[o + 11] = param
+    d[o + 12] = vx
+    d[o + 13] = vy
+    d[o + 14] = vz
+    d[o + 15] = growth
+    d[o + 16] = life
+    d[o + 17] = 0.0
+    d[o + 18] = 0.0
+    d[o + 19] = 0.0
+}
+
+fn p_spawn(mut w: World, kind: f32, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, size: f32, life: f32, r: f32, g: f32, b: f32, alpha: f32, param: f32, growth: f32) -> bool {
+    if w.fx.count >= w.fx.cap { return false }
+    let slot = w.fx.count
+    w.fx.count = slot + 1
+    p_write(mut w, slot, kind, x, y, z, vx, vy, vz, size, life, r, g, b, alpha, param, growth)
+    true
+}
+
+fn p_spawn_evict(mut w: World, kind: f32, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, size: f32, life: f32, r: f32, g: f32, b: f32, alpha: f32, param: f32, growth: f32) {
+    let mut_slot = w.fx.count
+    let slot = if mut_slot >= w.fx.cap { (pool_rand(mut w) * w.fx.cap.to_f32()).to_u32() } else { w.fx.count = mut_slot + 1; mut_slot }
+    if slot >= w.fx.cap { return }
+    p_write(mut w, slot, kind, x, y, z, vx, vy, vz, size, life, r, g, b, alpha, param, growth)
+}
+
+fn p_update(mut w: World, dt: f32) {
+    if dt <= 0.0 { return }
+    let time = w.fx.time
+    let d = w.fx.particles.view_of_mut()
+    let mut_n = w.fx.count
+    let mut_i: u32 = 0
+    while mut_i < mut_n {
+        let o = (mut_i * FX_STRIDE).to_u64()
+        let kind = d[o + 8]
+        let life = d[o + 16]
+        let t = d[o + 9] + dt / life
+        if t >= 1.0 {
+            mut_n -= 1
+            if mut_i != mut_n {
+                let src = (mut_n * FX_STRIDE).to_u64()
+                let k: u64 = 0
+                while k < FX_STRIDE.to_u64() {
+                    d[o + k] = d[src + k]
+                    k += 1
+                }
+            }
+            continue
+        }
+        d[o + 9] = t
+        let age = t * life
+        let seed = d[o + 10]
+        let param = d[o + 11]
+        let mut_x = d[o]
+        let mut_y = d[o + 1]
+        let mut_z = d[o + 2]
+        let mut_size = d[o + 3]
+        let mut_r = d[o + 4]
+        let mut_g = d[o + 5]
+        let mut_b = d[o + 6]
+        let mut_a = d[o + 7]
+        let mut_vx = d[o + 12]
+        let mut_vy = d[o + 13]
+        let mut_vz = d[o + 14]
+        let mut_growth = d[o + 15]
+
+        if kind == P_SPARK {
+            mut_vy -= 15.0 * dt
+            let drag = std.f32.exp(-2.0 * dt)
+            mut_vx *= drag
+            mut_vy *= drag
+            mut_vz *= drag
+            mut_vx += std.f32.sin(mut_y * 1.7 + time * 9.0 + seed * 31.0) * dt * 2.2
+            mut_vz += std.f32.cos(mut_x * 1.9 + time * 8.0 + seed * 17.0) * dt * 2.2
+            mut_size *= std.f32.exp(-0.85 * dt)
+            let hot = 1.0 - t
+            mut_r = 1.0
+            mut_g = 0.16 + 0.78 * std.f32.pow(hot, 1.25)
+            mut_b = 0.02 + 0.62 * std.f32.pow(hot, 3.2)
+            mut_a = std.f32.min(1.0, hot * 2.4) * (0.78 + 0.22 * std.f32.sin(time * 41.0 + seed * 57.0))
+        } else if kind == P_SMOKE {
+            mut_vy += (4.0 + 0.8 * std.f32.sin(seed * 23.0)) * dt
+            let drag = std.f32.exp(-1.7 * dt)
+            mut_vx *= drag
+            mut_vy *= drag
+            mut_vz *= drag
+            mut_vx += std.f32.sin(mut_y * 0.9 + time * 1.7 + seed * 29.0) * dt * 0.9
+            mut_vz += std.f32.cos(mut_x * 0.8 + time * 1.5 + seed * 19.0) * dt * 0.9
+            mut_size += mut_growth * dt
+            let fade = std.f32.min(1.0, age / 0.1) * (1.0 - std.f32.pow(std.f32.max(0.0, (t - 0.38) / 0.62), 1.4))
+            mut_a = param * fade
+        } else if kind == P_STEAM {
+            mut_vy += 2.5 * dt
+            let drag = std.f32.exp(-2.0 * dt)
+            mut_vx *= drag
+            mut_vy *= drag
+            mut_vz *= drag
+            mut_vx += std.f32.sin(mut_y * 1.3 + time * 2.3 + seed * 33.0) * dt * 1.1
+            mut_vz += std.f32.cos(mut_x * 1.2 + time * 2.0 + seed * 21.0) * dt * 1.1
+            mut_size += mut_growth * dt
+            mut_a = param * std.f32.min(1.0, age / 0.16) * (1.0 - std.f32.pow(std.f32.max(0.0, (t - 0.32) / 0.68), 1.3))
+        } else if kind == P_DROPLET {
+            mut_vy -= 22.0 * dt
+            let drag = std.f32.exp(-0.35 * dt)
+            mut_vx *= drag
+            mut_vy *= drag
+            mut_vz *= drag
+            mut_a = param * (1.0 - std.f32.max(0.0, (t - 0.72) / 0.28))
+        } else if kind == P_BUBBLE {
+            mut_vy += 6.5 * dt
+            let drag = std.f32.exp(-2.1 * dt)
+            mut_vy *= drag
+            mut_vx = std.f32.sin(time * 7.0 + seed * 41.0) * 0.55
+            mut_vz = std.f32.cos(time * 6.3 + seed * 31.0) * 0.55
+            mut_size += mut_growth * dt
+            mut_a = param * (1.0 - std.f32.max(0.0, (t - 0.8) / 0.2))
+        } else if kind == P_MOTE {
+            mut_vy += 0.22 * dt
+            let drag = std.f32.exp(-1.0 * dt)
+            mut_vx *= drag
+            mut_vy *= drag
+            mut_vz *= drag
+            mut_vx += std.f32.sin(time * 0.9 + seed * 37.0 + mut_y * 0.7) * dt * 0.45
+            mut_vz += std.f32.cos(time * 0.8 + seed * 27.0 + mut_x * 0.6) * dt * 0.45
+            mut_a = param * std.f32.min(1.0, t / 0.18) * (1.0 - std.f32.max(0.0, (t - 0.68) / 0.32))
+        } else if kind == P_DUST {
+            mut_vy -= 1.1 * dt
+            let drag = std.f32.exp(-2.3 * dt)
+            mut_vx *= drag
+            mut_vy *= drag
+            mut_vz *= drag
+            mut_size += mut_growth * dt
+            mut_a = param * std.f32.min(1.0, age / 0.08) * (1.0 - std.f32.pow(std.f32.max(0.0, (t - 0.28) / 0.72), 1.3))
+        } else if kind == P_RING {
+            mut_size += mut_growth * dt
+            mut_growth *= std.f32.exp(-1.9 * dt)
+            mut_a = param * std.f32.pow(1.0 - t, 1.7)
+        } else {
+            mut_size += mut_growth * dt
+            mut_a = param * std.f32.pow(1.0 - t, 2.3)
+        }
+
+        mut_x += mut_vx * dt
+        mut_y += mut_vy * dt
+        mut_z += mut_vz * dt
+        d[o] = mut_x
+        d[o + 1] = mut_y
+        d[o + 2] = mut_z
+        d[o + 3] = mut_size
+        d[o + 4] = mut_r
+        d[o + 5] = mut_g
+        d[o + 6] = mut_b
+        d[o + 7] = mut_a
+        d[o + 12] = mut_vx
+        d[o + 13] = mut_vy
+        d[o + 14] = mut_vz
+        d[o + 15] = mut_growth
+        mut_i += 1
+    }
+    w.fx.count = mut_n
+}
+
+// ---------------------------------------------------------------- detector
+
+fn cand_add(mut w: World, key: u32, i: i32) {
+    let n = w.fx.cand_n[key]
+    let seen = w.fx.cand_seen[key] + 1
+    w.fx.cand_seen[key] = seen
+    let base = (key * FX_CAND_MAX).to_u64()
+    if n < FX_CAND_MAX {
+        w.fx.cand_cells[base + n.to_u64()] = i
+        w.fx.cand_n[key] = n + 1
+    } else {
+        let r = (det_rand(mut w) * seen.to_f32()).to_u32()
+        if r < FX_CAND_MAX {
+            w.fx.cand_cells[base + r.to_u64()] = i
+        }
+    }
+}
+
+fn fx_scan(mut w: World) {
+    let ww = w.w
+    let hh = w.h
+    let dd = w.d
+    let wwu = ww.to_u64()
+    let whu = (ww * hh).to_u64()
+    let has_prev = w.fx.has_prev
+    let mut_k: u32 = 0
+    while mut_k < FX_CAND_KEYS {
+        w.fx.cand_n[mut_k] = 0
+        w.fx.cand_seen[mut_k] = 0
+        mut_k += 1
+    }
+    let mut_b: u64 = 0
+    while mut_b < w.fx.bins.len() {
+        w.fx.bins[mut_b] = 0.0
+        mut_b += 1
+    }
+    let mut_nclusters: u32 = 0
+    let mut_fire: u32 = 0
+    let mut_gun: u32 = 0
+    let mut_tnt: u32 = 0
+    let mut_hyd: u32 = 0
+    let bx_n = w.fx.bx_n
+    let by_n = w.fx.by_n
+
+    let mut_i: u64 = 0
+    let mut_z: i32 = 0
+    while mut_z < dd {
+        let bz = (mut_z >> 3) * bx_n * by_n
+        let mut_y: i32 = 0
+        while mut_y < hh {
+            let by = (mut_y >> 3) * bx_n
+            let mut_x: i32 = 0
+            while mut_x < ww {
+                let m = w.grid[mut_i]
+                let p = if has_prev { w.fx.prev[mut_i] } else { 0u8 }
+                if p == GUNPOWDER || p == TNT || p == HYDROGEN {
+                    if m != p {
+                        let mut_found: i32 = -1
+                        let mut_c: u32 = 0
+                        while mut_c < mut_nclusters {
+                            if w.fx.ckind[mut_c] == p {
+                                let cnt = w.fx.ccnt[mut_c].to_f32()
+                                let dx = mut_x.to_f32() - w.fx.csx[mut_c] / cnt
+                                let dy = mut_y.to_f32() - w.fx.csy[mut_c] / cnt
+                                let dz = mut_z.to_f32() - w.fx.csz[mut_c] / cnt
+                                if dx * dx + dy * dy + dz * dz < 144.0 {
+                                    mut_found = mut_c.to_i32()
+                                    break
+                                }
+                            }
+                            mut_c += 1
+                        }
+                        if mut_found < 0 && mut_nclusters < FX_MAX_CLUSTERS {
+                            mut_found = mut_nclusters.to_i32()
+                            w.fx.ckind[mut_nclusters] = p
+                            w.fx.csx[mut_nclusters] = 0.0
+                            w.fx.csy[mut_nclusters] = 0.0
+                            w.fx.csz[mut_nclusters] = 0.0
+                            w.fx.ccnt[mut_nclusters] = 0
+                            mut_nclusters += 1
+                        }
+                        if mut_found >= 0 {
+                            let c = mut_found.to_u32()
+                            w.fx.csx[c] += mut_x.to_f32()
+                            w.fx.csy[c] += mut_y.to_f32()
+                            w.fx.csz[c] += mut_z.to_f32()
+                            w.fx.ccnt[c] += 1
+                        }
+                    }
+                }
+                if m != AIR {
+                    if m == FIRE {
+                        mut_fire += 1
+                        cand_add(mut w, K_FIRE, mut_i.to_i32())
+                        let bi = ((bz + by + (mut_x >> 3)) * 4).to_u64()
+                        w.fx.bins[bi] += 1.0
+                        w.fx.bins[bi + 1] += mut_x.to_f32()
+                        w.fx.bins[bi + 2] += mut_y.to_f32()
+                        w.fx.bins[bi + 3] += mut_z.to_f32()
+                    } else if m == LAVA {
+                        cand_add(mut w, K_LAVA, mut_i.to_i32())
+                        let bi = ((bz + by + (mut_x >> 3)) * 4).to_u64()
+                        w.fx.bins[bi] += 1.0
+                        w.fx.bins[bi + 1] += mut_x.to_f32()
+                        w.fx.bins[bi + 2] += mut_y.to_f32()
+                        w.fx.bins[bi + 3] += mut_z.to_f32()
+                    } else if m == MOLTEN_IRON {
+                        cand_add(mut w, K_MOLTEN, mut_i.to_i32())
+                        let bi = ((bz + by + (mut_x >> 3)) * 4).to_u64()
+                        w.fx.bins[bi] += 1.0
+                        w.fx.bins[bi + 1] += mut_x.to_f32()
+                        w.fx.bins[bi + 2] += mut_y.to_f32()
+                        w.fx.bins[bi + 3] += mut_z.to_f32()
+                    } else if m == WATER {
+                        let up = if mut_y < hh - 1 { w.grid[mut_i + wwu] } else { 0u8 }
+                        let dn = if mut_y > 0 { w.grid[mut_i - wwu] } else { 0u8 }
+                        let xp = if mut_x < ww - 1 { w.grid[mut_i + 1] } else { 0u8 }
+                        let xm = if mut_x > 0 { w.grid[mut_i - 1] } else { 0u8 }
+                        let zp = if mut_z < dd - 1 { w.grid[mut_i + whu] } else { 0u8 }
+                        let zm = if mut_z > 0 { w.grid[mut_i - whu] } else { 0u8 }
+                        if up == LAVA || up == FIRE || dn == LAVA || dn == FIRE || xp == LAVA || xp == FIRE || xm == LAVA || xm == FIRE || zp == LAVA || zp == FIRE || zm == LAVA || zm == FIRE {
+                            cand_add(mut w, K_WATER, mut_i.to_i32())
+                        }
+                    } else if m == STEAM {
+                        cand_add(mut w, K_STEAM, mut_i.to_i32())
+                    } else if m == ACID {
+                        if mut_y < hh - 1 && w.grid[mut_i + wwu] == AIR {
+                            cand_add(mut w, K_ACID, mut_i.to_i32())
+                        }
+                    } else if m == CRYSTAL {
+                        cand_add(mut w, K_CRYSTAL, mut_i.to_i32())
+                    } else if m == URANIUM {
+                        cand_add(mut w, K_URANIUM, mut_i.to_i32())
+                    } else if m == SAND {
+                        if mut_y > 0 && w.grid[mut_i - wwu] == AIR {
+                            cand_add(mut w, K_SAND, mut_i.to_i32())
+                        }
+                    } else if m == SMOKE {
+                        cand_add(mut w, K_SMOKE, mut_i.to_i32())
+                    } else if m == GUNPOWDER {
+                        mut_gun += 1
+                    } else if m == TNT {
+                        mut_tnt += 1
+                    } else if m == HYDROGEN {
+                        mut_hyd += 1
+                    }
+                }
+                mut_i += 1
+                mut_x += 1
+            }
+            mut_y += 1
+        }
+        mut_z += 1
+    }
+
+    // Resolve explosion clusters.
+    w.fx.explosion_n = 0
+    if has_prev {
+        let mut_c: u32 = 0
+        while mut_c < mut_nclusters {
+            let cnt = w.fx.ccnt[mut_c]
+            let kind = w.fx.ckind[mut_c]
+            let cntf = cnt.to_f32()
+            let cx = w.fx.csx[mut_c] / cntf
+            let cy = w.fx.csy[mut_c] / cntf
+            let cz = w.fx.csz[mut_c] / cntf
+            let mut_ok = true
+            if kind == GUNPOWDER && cnt < 5 { mut_ok = false }
+            if kind == TNT && cnt < 2 { mut_ok = false }
+            if kind == HYDROGEN && cnt < 10 { mut_ok = false }
+            if mut_ok {
+                let x0 = std.num.max(0, std.f32.floor(cx).to_i32() - 3)
+                let x1 = std.num.min(ww - 1, std.f32.floor(cx).to_i32() + 3)
+                let y0 = std.num.max(0, std.f32.floor(cy).to_i32() - 3)
+                let y1 = std.num.min(hh - 1, std.f32.floor(cy).to_i32() + 3)
+                let z0 = std.num.max(0, std.f32.floor(cz).to_i32() - 3)
+                let z1 = std.num.min(dd - 1, std.f32.floor(cz).to_i32() + 3)
+                let mut_fire_near: u32 = 0
+                let mut_zz = z0
+                while mut_zz <= z1 && mut_fire_near < 2 {
+                    let mut_yy = y0
+                    while mut_yy <= y1 && mut_fire_near < 2 {
+                        let mut_xx = x0
+                        while mut_xx <= x1 {
+                            let idx = (mut_xx + ww * (mut_yy + hh * mut_zz)).to_u64()
+                            if w.grid[idx] == FIRE {
+                                mut_fire_near += 1
+                                if mut_fire_near >= 2 { break }
+                            }
+                            mut_xx += 1
+                        }
+                        mut_yy += 1
+                    }
+                    mut_zz += 1
+                }
+                if mut_fire_near >= 2 && mut_fire > w.fx.prev_fire + 2 {
+                    let mut_power = 0.0
+                    if kind == TNT { mut_power = std.f32.min(15.0, 2.2 + std.f32.sqrt(cntf) * 0.75) }
+                    else if kind == GUNPOWDER { mut_power = std.f32.min(11.0, 1.6 + std.f32.sqrt(cntf) * 0.5) }
+                    else { mut_power = std.f32.min(6.0, 1.2 + std.f32.sqrt(cntf) * 0.22) }
+                    let e = w.fx.explosion_n
+                    let eo = (e * 5).to_u64()
+                    w.fx.explosions[eo] = cx + 0.5
+                    w.fx.explosions[eo + 1] = cy + 0.5
+                    w.fx.explosions[eo + 2] = cz + 0.5
+                    w.fx.explosions[eo + 3] = mut_power
+                    w.fx.explosions[eo + 4] = if kind == TNT { 1.0 } else if kind == GUNPOWDER { 0.0 } else { 2.0 }
+                    w.fx.explosion_n = e + 1
+                }
+            }
+            mut_c += 1
+        }
+    }
+
+    // Top hot bins for heat shimmer.
+    w.fx.hot_n = 0
+    let max_bins = w.fx.max_heat
+    let bin_count = (w.fx.bx_n * w.fx.by_n * w.fx.bz_n).to_u64()
+    let mut_b = 0u64
+    while mut_b < bin_count {
+        let cnt = w.fx.bins[mut_b * 4]
+        if cnt >= 3.0 {
+            let hx = w.fx.bins[mut_b * 4 + 1] / cnt + 0.5
+            let hy = w.fx.bins[mut_b * 4 + 2] / cnt + 0.5
+            let hz = w.fx.bins[mut_b * 4 + 3] / cnt + 0.5
+            let hn = w.fx.hot_n
+            if hn < max_bins {
+                let ho = (hn * 4).to_u64()
+                w.fx.hot[ho] = hx
+                w.fx.hot[ho + 1] = hy
+                w.fx.hot[ho + 2] = hz
+                w.fx.hot[ho + 3] = cnt
+                w.fx.hot_n = hn + 1
+                if w.fx.hot_n == max_bins {
+                    fx_sort_hot(mut w)
+                }
+            } else if max_bins > 0 {
+                let lo = ((max_bins - 1) * 4).to_u64()
+                if cnt > w.fx.hot[lo + 3] {
+                    w.fx.hot[lo] = hx
+                    w.fx.hot[lo + 1] = hy
+                    w.fx.hot[lo + 2] = hz
+                    w.fx.hot[lo + 3] = cnt
+                    fx_sort_hot(mut w)
+                }
+            }
+        }
+        mut_b += 1
+    }
+
+    // prev = grid
+    let mut_j: u64 = 0
+    while mut_j < w.n {
+        w.fx.prev[mut_j] = w.grid[mut_j]
+        mut_j += 1
+    }
+    w.fx.has_prev = true
+    w.fx.prev_fire = mut_fire
+    w.fx.prev_gunpowder = mut_gun
+    w.fx.prev_tnt = mut_tnt
+    w.fx.prev_hydrogen = mut_hyd
+}
+
+fn fx_sort_hot(mut w: World) {
+    let n = w.fx.hot_n
+    let mut_i: u32 = 1
+    while mut_i < n {
+        let oi = (mut_i * 4).to_u64()
+        let key = w.fx.hot[oi + 3]
+        let kx = w.fx.hot[oi]
+        let ky = w.fx.hot[oi + 1]
+        let kz = w.fx.hot[oi + 2]
+        let mut_j = mut_i
+        while mut_j > 0 {
+            let oj = ((mut_j - 1) * 4).to_u64()
+            if w.fx.hot[oj + 3] >= key { break }
+            let oj2 = (mut_j * 4).to_u64()
+            w.fx.hot[oj2] = w.fx.hot[oj]
+            w.fx.hot[oj2 + 1] = w.fx.hot[oj + 1]
+            w.fx.hot[oj2 + 2] = w.fx.hot[oj + 2]
+            w.fx.hot[oj2 + 3] = w.fx.hot[oj + 3]
+            mut_j -= 1
+        }
+        let od = (mut_j * 4).to_u64()
+        w.fx.hot[od] = kx
+        w.fx.hot[od + 1] = ky
+        w.fx.hot[od + 2] = kz
+        w.fx.hot[od + 3] = key
+        mut_i += 1
+    }
+}
+
+// ---------------------------------------------------------------- emission
+
+fn emit_one(mut w: World, key: u32, rate: f32, dt: f32) {
+    let n_cand = w.fx.cand_n[key]
+    if n_cand == 0 {
+        w.fx.acc[key] = 0.0
+        return
+    }
+    let scale = w.fx.rate_q16.to_f32() / 65536.0
+    let mut_a = w.fx.acc[key] + rate * scale * dt
+    if mut_a > 4.0 { mut_a = 4.0 }
+    let mut_n = mut_a.to_u32()
+    w.fx.acc[key] = mut_a - mut_n.to_f32()
+    if mut_n == 0 { return }
+    let room = if w.fx.spawn_budget > w.fx.spawned { w.fx.spawn_budget - w.fx.spawned } else { 0u32 }
+    if room == 0 { return }
+    if mut_n > room { mut_n = room }
+    let ww = w.w
+    let hh = w.h
+    let wh = (ww * hh).to_u64()
+    let wwu = ww.to_u64()
+    let base = (key * FX_CAND_MAX).to_u64()
+    let mut_k: u32 = 0
+    while mut_k < mut_n {
+        let r = (fx_rand(mut w) * n_cand.to_f32()).to_u32()
+        if r >= n_cand { continue }
+        let idx = w.fx.cand_cells[base + r.to_u64()].to_u64()
+        let x = (idx % wwu).to_f32() + 0.5
+        let y = ((idx / wwu) % hh.to_u64()).to_f32() + 0.5
+        let z = (idx / wh).to_f32() + 0.5
+        if emit_spawn(mut w, key, x, y, z) {
+            w.fx.spawned += 1
+        }
+        mut_k += 1
+    }
+}
+
+fn emit_spawn(mut w: World, key: u32, x: f32, y: f32, z: f32) -> bool {
+    let rnd = fx_rand(mut w)
+    if key == K_FIRE {
+        // Two rates share the fire key: half embers, a fifth sparks. Use the rnd draw to split.
+        if rnd < 0.8 {
+            return p_spawn(mut w, P_SPARK, x + (fx_rand(mut w) - 0.5) * 0.7, y + fx_rand(mut w) * 0.4, z + (fx_rand(mut w) - 0.5) * 0.7,
+                (fx_rand(mut w) - 0.5) * 0.9, 1.6 + fx_rand(mut w) * 2.4, (fx_rand(mut w) - 0.5) * 0.9,
+                0.06 + fx_rand(mut w) * 0.08, 0.55 + fx_rand(mut w) * 0.85, 1.0, 0.62, 0.18, 1.0, 0.03, 0.0)
+        }
+        return p_spawn(mut w, P_SPARK, x, y + 0.2, z,
+            (fx_rand(mut w) - 0.5) * 3.0, 2.6 + fx_rand(mut w) * 3.2, (fx_rand(mut w) - 0.5) * 3.0,
+            0.045 + fx_rand(mut w) * 0.04, 0.3 + fx_rand(mut w) * 0.45, 1.0, 0.85, 0.5, 1.0, 0.05, 0.0)
+    } else if key == K_LAVA {
+        if rnd < 0.72 {
+            return p_spawn(mut w, P_SPARK, x + (fx_rand(mut w) - 0.5) * 0.6, y + 0.3, z + (fx_rand(mut w) - 0.5) * 0.6,
+                (fx_rand(mut w) - 0.5) * 0.8, 1.0 + fx_rand(mut w) * 1.7, (fx_rand(mut w) - 0.5) * 0.8,
+                0.1 + fx_rand(mut w) * 0.1, 1.0 + fx_rand(mut w) * 1.4, 1.0, 0.45, 0.12, 1.0, 0.04, 0.0)
+        }
+        return p_spawn(mut w, P_SPARK, x, y + 0.3, z,
+            (fx_rand(mut w) - 0.5) * 4.8, 3.2 + fx_rand(mut w) * 4.4, (fx_rand(mut w) - 0.5) * 4.8,
+            0.05 + fx_rand(mut w) * 0.045, 0.45 + fx_rand(mut w) * 0.6, 1.0, 0.7, 0.3, 1.0, 0.05, 0.0)
+    } else if key == K_MOLTEN {
+        if rnd < 0.73 {
+            return p_spawn(mut w, P_SPARK, x + (fx_rand(mut w) - 0.5) * 0.5, y + 0.3, z + (fx_rand(mut w) - 0.5) * 0.5,
+                (fx_rand(mut w) - 0.5) * 1.0, 1.5 + fx_rand(mut w) * 2.6, (fx_rand(mut w) - 0.5) * 1.0,
+                0.07 + fx_rand(mut w) * 0.08, 0.55 + fx_rand(mut w) * 0.9, 1.0, 0.75, 0.35, 1.0, 0.04, 0.0)
+        }
+        return p_spawn(mut w, P_SPARK, x, y + 0.3, z,
+            (fx_rand(mut w) - 0.5) * 4.4, 3.0 + fx_rand(mut w) * 4.4, (fx_rand(mut w) - 0.5) * 4.4,
+            0.045 + fx_rand(mut w) * 0.04, 0.35 + fx_rand(mut w) * 0.5, 1.0, 0.9, 0.65, 1.0, 0.05, 0.0)
+    } else if key == K_WATER {
+        if rnd < 0.55 {
+            return p_spawn(mut w, P_STEAM, x + (fx_rand(mut w) - 0.5) * 0.7, y + 0.2, z + (fx_rand(mut w) - 0.5) * 0.7,
+                (fx_rand(mut w) - 0.5) * 1.2, 1.8 + fx_rand(mut w) * 2.0, (fx_rand(mut w) - 0.5) * 1.2,
+                0.28 + fx_rand(mut w) * 0.28, 1.0 + fx_rand(mut w) * 1.3, 0.88, 0.92, 0.97, 0.22 + fx_rand(mut w) * 0.12, 0.4 + fx_rand(mut w) * 0.45, 0.0)
+        }
+        return p_spawn(mut w, P_DROPLET, x + (fx_rand(mut w) - 0.5) * 0.5, y + 0.3, z + (fx_rand(mut w) - 0.5) * 0.5,
+            (fx_rand(mut w) - 0.5) * 5.6, 2.8 + fx_rand(mut w) * 4.4, (fx_rand(mut w) - 0.5) * 5.6,
+            0.06 + fx_rand(mut w) * 0.06, 0.4 + fx_rand(mut w) * 0.5, 0.72, 0.88, 1.0, 1.0, 1.0, 0.0)
+    } else if key == K_STEAM {
+        return p_spawn(mut w, P_STEAM, x + (fx_rand(mut w) - 0.5) * 0.6, y, z + (fx_rand(mut w) - 0.5) * 0.6,
+            (fx_rand(mut w) - 0.5) * 0.8, 1.2 + fx_rand(mut w) * 1.4, (fx_rand(mut w) - 0.5) * 0.8,
+            0.3 + fx_rand(mut w) * 0.28, 1.0 + fx_rand(mut w) * 1.2, 0.88, 0.92, 0.97, 0.15 + fx_rand(mut w) * 0.1, 0.35 + fx_rand(mut w) * 0.4, 0.0)
+    } else if key == K_ACID {
+        if rnd < 0.81 {
+            return p_spawn(mut w, P_BUBBLE, x + (fx_rand(mut w) - 0.5) * 0.7, y + 0.6, z + (fx_rand(mut w) - 0.5) * 0.7,
+                (fx_rand(mut w) - 0.5) * 0.3, 1.0 + fx_rand(mut w) * 1.0, (fx_rand(mut w) - 0.5) * 0.3,
+                0.13 + fx_rand(mut w) * 0.11, 0.8 + fx_rand(mut w) * 0.9, 0.4, 1.0, 0.2, 1.0, 0.08 + fx_rand(mut w) * 0.1, 0.0)
+        }
+        return p_spawn(mut w, P_MOTE, x + (fx_rand(mut w) - 0.5) * 0.8, y + 0.15, z + (fx_rand(mut w) - 0.5) * 0.8,
+            (fx_rand(mut w) - 0.5) * 0.6, 0.7 + fx_rand(mut w) * 1.0, (fx_rand(mut w) - 0.5) * 0.6,
+            0.05 + fx_rand(mut w) * 0.04, 0.45 + fx_rand(mut w) * 0.55, 0.6, 1.0, 0.35, 0.8, 0.8, 0.0)
+    } else if key == K_CRYSTAL {
+        return p_spawn(mut w, P_MOTE, x + (fx_rand(mut w) - 0.5) * 1.0, y + fx_rand(mut w) * 0.8, z + (fx_rand(mut w) - 0.5) * 1.0,
+            (fx_rand(mut w) - 0.5) * 0.35, 0.15 + fx_rand(mut w) * 0.35, (fx_rand(mut w) - 0.5) * 0.35,
+            0.06 + fx_rand(mut w) * 0.06, 2.2 + fx_rand(mut w) * 2.2, 0.5, 0.9, 1.0, 0.7, 0.7, 0.0)
+    } else if key == K_URANIUM {
+        return p_spawn(mut w, P_MOTE, x + (fx_rand(mut w) - 0.5) * 1.0, y + fx_rand(mut w) * 0.8, z + (fx_rand(mut w) - 0.5) * 1.0,
+            (fx_rand(mut w) - 0.5) * 0.3, 0.1 + fx_rand(mut w) * 0.3, (fx_rand(mut w) - 0.5) * 0.3,
+            0.05 + fx_rand(mut w) * 0.04, 2.5 + fx_rand(mut w) * 2.5, 0.65, 1.0, 0.4, 0.5, 0.5, 0.0)
+    } else if key == K_SAND {
+        return p_spawn(mut w, P_DUST, x + (fx_rand(mut w) - 0.5) * 0.5, y - 0.1, z + (fx_rand(mut w) - 0.5) * 0.5,
+            (fx_rand(mut w) - 0.5) * 0.8, -0.1 + fx_rand(mut w) * 0.3, (fx_rand(mut w) - 0.5) * 0.8,
+            0.16 + fx_rand(mut w) * 0.16, 0.5 + fx_rand(mut w) * 0.7, 0.78, 0.68, 0.5, 0.2 + fx_rand(mut w) * 0.14, 0.3 + fx_rand(mut w) * 0.3, 0.0)
+    } else if key == K_SMOKE {
+        return p_spawn(mut w, P_SMOKE, x + (fx_rand(mut w) - 0.5) * 0.6, y, z + (fx_rand(mut w) - 0.5) * 0.6,
+            (fx_rand(mut w) - 0.5) * 0.5, 0.6 + fx_rand(mut w) * 0.8, (fx_rand(mut w) - 0.5) * 0.5,
+            0.28 + fx_rand(mut w) * 0.24, 1.2 + fx_rand(mut w) * 1.1, 0.24, 0.235, 0.23, 0.16 + fx_rand(mut w) * 0.1, 0.35 + fx_rand(mut w) * 0.35, 0.0)
+    }
+    false
+}
+
+fn fx_emit(mut w: World, dt: f32) {
+    w.fx.spawned = 0
+    let fire_n = w.fx.cand_seen[K_FIRE].to_f32()
+    let lava_n = w.fx.cand_seen[K_LAVA].to_f32()
+    let molten_n = w.fx.cand_seen[K_MOLTEN].to_f32()
+    let contact_n = w.fx.cand_seen[K_WATER].to_f32()
+    let steam_n = w.fx.cand_seen[K_STEAM].to_f32()
+    let acid_n = w.fx.cand_seen[K_ACID].to_f32()
+    let crystal_n = w.fx.cand_seen[K_CRYSTAL].to_f32()
+    let uranium_n = w.fx.cand_seen[K_URANIUM].to_f32()
+    let sand_n = w.fx.cand_seen[K_SAND].to_f32()
+    let smoke_n = w.fx.cand_seen[K_SMOKE].to_f32()
+    emit_one(mut w, K_FIRE, std.f32.min(90.0, fire_n * 0.5) + std.f32.min(18.0, fire_n * 0.1), dt)
+    emit_one(mut w, K_LAVA, std.f32.min(36.0, lava_n * 0.22) + std.f32.min(14.0, lava_n * 0.08), dt)
+    emit_one(mut w, K_MOLTEN, std.f32.min(50.0, molten_n * 0.8) + std.f32.min(18.0, molten_n * 0.2), dt)
+    emit_one(mut w, K_WATER, std.f32.min(120.0, contact_n * 2.2), dt)
+    emit_one(mut w, K_STEAM, std.f32.min(50.0, steam_n * 0.18), dt)
+    emit_one(mut w, K_ACID, std.f32.min(60.0, acid_n * 0.4) + std.f32.min(14.0, acid_n * 0.08), dt)
+    emit_one(mut w, K_CRYSTAL, std.f32.min(10.0, crystal_n * 0.05), dt)
+    emit_one(mut w, K_URANIUM, std.f32.min(6.0, uranium_n * 0.03), dt)
+    emit_one(mut w, K_SAND, std.f32.min(16.0, sand_n * 0.12), dt)
+    emit_one(mut w, K_SMOKE, std.f32.min(12.0, smoke_n * 0.04), dt)
+}
+
+// ---------------------------------------------------------------- explosions
+
+pub fn fx_explode_w(mut w: World, x: f32, y: f32, z: f32, power: f32, kind: u32) {
+    let p = std.f32.clamp(power, 1.5, 16.0)
+    let is_tnt = kind == 1
+    let is_hyd = kind == 2
+    p_spawn_evict(mut w, P_GLOW, x, y, z, 0.0, 0.3, 0.0, 0.9 + p * 0.34, 0.16 + p * 0.012, 1.0, 0.86, 0.62, 1.0, 0.0, 6.0 + p * 1.5)
+    p_spawn_evict(mut w, P_RING, x, y, z, 0.0, 0.0, 0.0, 0.5, 0.42 + p * 0.02, 1.0, 0.78, 0.5, 0.85, 0.0, 6.0 + p * 1.4)
+    if w.fx.wave_n < FX_MAX_WAVES {
+        let wi = w.fx.wave_n
+        let wo = (wi * FX_WAVE_STRIDE).to_u64()
+        w.fx.waves[wo] = x
+        w.fx.waves[wo + 1] = y
+        w.fx.waves[wo + 2] = z
+        w.fx.waves[wo + 3] = 0.0
+        w.fx.waves[wo + 4] = 0.45 + p * 0.028
+        w.fx.waves[wo + 5] = 3.2 + p * 1.7
+        w.fx.waves[wo + 6] = 0.55 + p * 0.055
+        w.fx.waves[wo + 7] = 0.0
+        w.fx.wave_n = wi + 1
+    }
+    let n_spark = std.f32.min(170.0, std.f32.round(26.0 + p * 11.0)).to_u32()
+    let mut_i: u32 = 0
+    while mut_i < n_spark {
+        let u = fx_rand(mut w) * 2.0 - 1.0
+        let th = fx_rand(mut w) * FX_TAU
+        let s = std.f32.sqrt(1.0 - u * u)
+        let mut_dx = s * std.f32.cos(th)
+        let mut_dy = std.f32.abs(u) * 0.55 + 0.22
+        let mut_dz = s * std.f32.sin(th)
+        let inv = 1.0 / std.f32.sqrt(mut_dx * mut_dx + mut_dy * mut_dy + mut_dz * mut_dz)
+        mut_dx *= inv
+        mut_dy *= inv
+        mut_dz *= inv
+        let sp = (5.5 + p * 1.7) * (0.3 + fx_rand(mut w) * 0.85)
+        let off = 0.35 + fx_rand(mut w) * 0.5
+        p_spawn_evict(mut w, P_SPARK, x + mut_dx * off, y + mut_dy * off, z + mut_dz * off, mut_dx * sp, mut_dy * sp, mut_dz * sp,
+            0.05 + fx_rand(mut w) * 0.08, 0.45 + fx_rand(mut w) * 1.0 + p * 0.03, 1.0, 0.85, 0.55, 1.0, 0.05, 0.0)
+        mut_i += 1
+    }
+    let n_ember = std.f32.min(70.0, std.f32.round(8.0 + p * 4.5)).to_u32()
+    let mut_i: u32 = 0
+    while mut_i < n_ember {
+        let u = fx_rand(mut w) * 2.0 - 1.0
+        let th = fx_rand(mut w) * FX_TAU
+        let s = std.f32.sqrt(1.0 - u * u)
+        let mut_dx = s * std.f32.cos(th)
+        let mut_dy = std.f32.abs(u) * 0.6 + 0.25
+        let mut_dz = s * std.f32.sin(th)
+        let sp = (2.6 + p * 0.8) * (0.3 + fx_rand(mut w) * 0.8)
+        let off = 0.3 + fx_rand(mut w) * 0.6
+        p_spawn_evict(mut w, P_SPARK, x + mut_dx * off, y + mut_dy * off, z + mut_dz * off, mut_dx * sp, mut_dy * sp, mut_dz * sp,
+            0.07 + fx_rand(mut w) * 0.09, 1.0 + fx_rand(mut w) * 1.6, 1.0, 0.5, 0.15, 1.0, 0.03, 0.0)
+        mut_i += 1
+    }
+    if is_hyd {
+        let n_steam = std.f32.min(40.0, std.f32.round(8.0 + p * 4.0)).to_u32()
+        let mut_i: u32 = 0
+        while mut_i < n_steam {
+            let u = fx_rand(mut w) * 2.0 - 1.0
+            let th = fx_rand(mut w) * FX_TAU
+            let s = std.f32.sqrt(1.0 - u * u)
+            let sp = (1.4 + p * 0.4) * (0.3 + fx_rand(mut w) * 0.8)
+            let cx = s * std.f32.cos(th)
+            let cz = s * std.f32.sin(th)
+            p_spawn_evict(mut w, P_STEAM, x + cx * 0.5, y + u * 0.4, z + cz * 0.5, cx * sp, std.f32.abs(u) * sp + 0.6, cz * sp,
+                0.4 + fx_rand(mut w) * 0.5, 1.2 + fx_rand(mut w) * 1.4, 0.9, 0.94, 1.0, 0.3 + fx_rand(mut w) * 0.16, 0.7 + fx_rand(mut w) * 0.9, 0.0)
+            mut_i += 1
+        }
+    } else {
+        let n_smoke = std.f32.min(60.0, std.f32.round(10.0 + p * 3.8)).to_u32()
+        let base = if is_tnt { 0.27 } else { 0.33 }
+        let mut_i: u32 = 0
+        while mut_i < n_smoke {
+            let u = fx_rand(mut w) * 2.0 - 1.0
+            let th = fx_rand(mut w) * FX_TAU
+            let s = std.f32.sqrt(1.0 - u * u)
+            let sp = (1.4 + p * 0.34) * (0.3 + fx_rand(mut w) * 0.8)
+            let off = 0.3 + fx_rand(mut w) * 1.1
+            let cx = s * std.f32.cos(th)
+            let cz = s * std.f32.sin(th)
+            p_spawn_evict(mut w, P_SMOKE, x + cx * off, y + u * off * 0.7 + 0.2, z + cz * off, cx * sp, std.f32.abs(u) * sp * 0.8 + 1.4, cz * sp,
+                0.65 + fx_rand(mut w) * 0.85, 2.0 + fx_rand(mut w) * 2.4 + p * 0.08, base, base * 0.96, base * 0.94, 0.36 + fx_rand(mut w) * 0.16, 1.6 + fx_rand(mut w) * 1.9, 0.0)
+            mut_i += 1
+        }
+    }
+    w.fx.trauma = std.f32.min(1.0, w.fx.trauma + 0.2 + p * 0.055)
+    w.fx.flash = std.f32.min(1.15, w.fx.flash + (0.07 + p * 0.045) * (if is_tnt { 1.25 } else { 1.0 }))
+    if is_hyd {
+        w.fx.flash_r = 0.92
+        w.fx.flash_g = 0.95
+        w.fx.flash_b = 1.0
+    } else {
+        w.fx.flash_r = 1.0
+        w.fx.flash_g = 0.86
+        w.fx.flash_b = 0.66
+    }
+    w.fx.ca_pulse = std.f32.min(0.035, w.fx.ca_pulse + 0.004 + p * 0.0018)
+    w.fx.explosion_count += 1
+}
+
+// ---------------------------------------------------------------- frame update
+
+pub fn fx_update_w(mut w: World, dt_us: u32, time_ms: u32, max_heat: u32, max_waves: u32, spawn_budget: u32, rate_q16: u32) -> u32 {
+    let mut_step = dt_us.to_f32() / 1000000.0
+    if mut_step < 0.0 { mut_step = 0.0 }
+    if mut_step > 0.05 { mut_step = 0.05 }
+    w.fx.time = time_ms.to_f32() / 1000.0
+    w.fx.max_heat = std.num.min(max_heat, FX_MAX_HEAT)
+    w.fx.max_waves = std.num.min(max_waves, FX_MAX_WAVES)
+    w.fx.spawn_budget = spawn_budget
+    w.fx.rate_q16 = rate_q16
+
+    fx_scan(mut w)
+    let mut_e: u32 = 0
+    while mut_e < w.fx.explosion_n {
+        let eo = (mut_e * 5).to_u64()
+        let ex = w.fx.explosions[eo]
+        let ey = w.fx.explosions[eo + 1]
+        let ez = w.fx.explosions[eo + 2]
+        let ep = w.fx.explosions[eo + 3]
+        let ek = w.fx.explosions[eo + 4].to_u32()
+        fx_explode_w(mut w, ex, ey, ez, ep, ek)
+        mut_e += 1
+    }
+    fx_emit(mut w, mut_step)
+    p_update(mut w, mut_step)
+
+    w.fx.trauma = std.f32.max(0.0, w.fx.trauma - mut_step * 1.55)
+    w.fx.flash *= std.f32.exp(-mut_step * 8.5)
+    if w.fx.flash < 0.002 { w.fx.flash = 0.0 }
+    w.fx.ca_pulse *= std.f32.exp(-mut_step * 4.5)
+    let mut_i: i32 = w.fx.wave_n.to_i32() - 1
+    while mut_i >= 0 {
+        let wi = mut_i.to_u32()
+        let wo = (wi * FX_WAVE_STRIDE).to_u64()
+        let age = w.fx.waves[wo + 3] + mut_step
+        let life = w.fx.waves[wo + 4]
+        if age >= life {
+            let last = w.fx.wave_n - 1
+            if wi != last {
+                let lo = (last * FX_WAVE_STRIDE).to_u64()
+                let k: u64 = 0
+                while k < FX_WAVE_STRIDE.to_u64() {
+                    w.fx.waves[wo + k] = w.fx.waves[lo + k]
+                    k += 1
+                }
+            }
+            w.fx.wave_n = last
+        } else {
+            w.fx.waves[wo + 3] = age
+        }
+        mut_i -= 1
+    }
+    fx_write_stats(mut w)
+    w.fx.count
+}
+
+pub fn fx_write_stats(mut w: World) {
+    w.fx.stats[0] = w.fx.count
+    w.fx.stats[1] = w.fx.heat_count
+    w.fx.stats[2] = w.fx.wave_count
+    w.fx.stats[3] = w.fx.explosion_count
+    w.fx.stats[4] = std.f32.to_bits(w.fx.trauma)
+    w.fx.stats[5] = std.f32.to_bits(w.fx.flash)
+    w.fx.stats[6] = std.f32.to_bits(w.fx.ca_pulse)
+    w.fx.stats[7] = 0u32
+}
+
+// ---------------------------------------------------------------- projection
+
+fn project_point(aspect: f32, x: f32, y: f32, z: f32, cam: [f32], mut out: [f32]) -> bool {
+    // cam: pos.xyz, tanHalf, right.xyz, 0, up.xyz, 0, forward.xyz, 0
+    let dx = x - cam[0]
+    let dy = y - cam[1]
+    let dz = z - cam[2]
+    let cz = dx * cam[12] + dy * cam[13] + dz * cam[14]
+    if cz <= 0.25 { return false }
+    let tan_half = cam[3]
+    let cx = dx * cam[4] + dy * cam[5] + dz * cam[6]
+    let cy = dx * cam[8] + dy * cam[9] + dz * cam[10]
+    out[0] = 0.5 + (cx / (cz * tan_half * aspect)) * 0.5
+    out[1] = 0.5 - (cy / (cz * tan_half)) * 0.5
+    out[2] = 0.5 / (cz * tan_half)
+    true
+}
+
+pub fn fx_project_w(mut w: World, width: u32, height: u32, cam: [f32]) -> u32 {
+    w.fx.width = std.num.max(1, width)
+    w.fx.height = std.num.max(1, height)
+    let aspect = w.fx.width.to_f32() / std.f32.max(1.0, w.fx.height.to_f32())
+    let mut_f: u64 = 0
+    while mut_f < FX_FRAME_FLOATS.to_u64() {
+        w.fx.frame[mut_f] = 0.0
+        mut_f += 1
+    }
+    let pr: [f32; 3] = [0.0, 0.0, 0.0]
+    let mut_hc: u32 = 0
+    let mut_i: u32 = 0
+    while mut_i < w.fx.hot_n && mut_hc < w.fx.max_heat {
+        let ho = (mut_i * 4).to_u64()
+        let hx = w.fx.hot[ho]
+        let hy = w.fx.hot[ho + 1]
+        let hz = w.fx.hot[ho + 2]
+        let hcount = w.fx.hot[ho + 3]
+        if project_point(aspect, hx, hy, hz, cam, mut pr) {
+            let ux = pr[0]
+            let uy = pr[1]
+            let scale = pr[2]
+            if !(ux < -0.4 || ux > 1.4 || uy < -0.4 || uy > 1.4) {
+                let world_r = 2.2 + std.f32.sqrt(hcount) * 0.55
+                let radius_uv = world_r * scale
+                if radius_uv >= 0.015 {
+                    let strength = std.f32.clamp(hcount / 18.0, 0.25, 1.0)
+                    let o = (mut_hc * 4).to_u64()
+                    w.fx.frame[o] = ux
+                    w.fx.frame[o + 1] = uy
+                    w.fx.frame[o + 2] = radius_uv
+                    w.fx.frame[o + 3] = strength
+                    mut_hc += 1
+                }
+            }
+        }
+        mut_i += 1
+    }
+    w.fx.heat_count = mut_hc
+    let mut_wc: u32 = 0
+    let mut_i: u32 = 0
+    while mut_i < w.fx.wave_n && mut_wc < w.fx.max_waves {
+        let wo = (mut_i * FX_WAVE_STRIDE).to_u64()
+        let wx = w.fx.waves[wo]
+        let wy = w.fx.waves[wo + 1]
+        let wz = w.fx.waves[wo + 2]
+        let age = w.fx.waves[wo + 3]
+        let life = w.fx.waves[wo + 4]
+        let max_radius = w.fx.waves[wo + 5]
+        let wstrength = w.fx.waves[wo + 6]
+        let t = age / life
+        if project_point(aspect, wx, wy, wz, cam, mut pr) {
+            let ux = pr[0]
+            let uy = pr[1]
+            let scale = pr[2]
+            if !(ux < -0.6 || ux > 1.6 || uy < -0.6 || uy > 1.6) {
+                let radius = max_radius * (1.0 - std.f32.pow(1.0 - t, 2.2))
+                let radius_uv = radius * scale
+                let thick_uv = (0.4 + radius * 0.045) * scale
+                let strength = wstrength * std.f32.pow(1.0 - t, 1.4)
+                let o = (64 + mut_wc * 4).to_u64()
+                w.fx.frame[o] = ux
+                w.fx.frame[o + 1] = uy
+                w.fx.frame[o + 2] = radius_uv
+                w.fx.frame[o + 3] = strength
+                let ot = (96 + mut_wc * 4).to_u64()
+                w.fx.frame[ot] = thick_uv
+                w.fx.frame[ot + 1] = 0.7
+                w.fx.frame[ot + 2] = 0.0
+                w.fx.frame[ot + 3] = 0.0
+                mut_wc += 1
+            }
+        }
+        mut_i += 1
+    }
+    w.fx.wave_count = mut_wc
+    fx_write_stats(mut w)
+    mut_hc | (mut_wc << 16)
+}
+
+// ---------------------------------------------------------------- raw buffer sync
+
+fn fx_copy_out(w: World) needs { std.Unsafe } {
+    let n = (w.fx.count * FX_STRIDE).to_u64()
+    if n > 0 && w.fx.particles_ptr != 0 {
+        let p = std.ffi.MutPtr.from_raw<f32>(w.fx.particles_ptr.to_u64())
+        let src = w.fx.particles.view_of()
+        let mut_i: u64 = 0
+        while mut_i < n {
+            p.write_at(mut_i, src[mut_i])
+            mut_i += 1
+        }
+    }
+    if w.fx.frame_ptr != 0 {
+        let p = std.ffi.MutPtr.from_raw<f32>(w.fx.frame_ptr.to_u64())
+        let src = w.fx.frame.view_of()
+        let mut_i: u64 = 0
+        while mut_i < FX_FRAME_FLOATS.to_u64() {
+            p.write_at(mut_i, src[mut_i])
+            mut_i += 1
+        }
+    }
+    if w.fx.stats_ptr != 0 {
         let p = std.ffi.MutPtr.from_raw<u32>(w.fx.stats_ptr.to_u64())
-        p.write_at(0, w.fx.count)
-        p.write_at(1, w.fx.heat_count)
-        p.write_at(2, w.fx.wave_count)
-        p.write_at(3, w.fx.explosion_count)
-        p.write_at(4, std.f32.to_bits(w.fx.trauma))
-        p.write_at(5, std.f32.to_bits(w.fx.flash))
-        p.write_at(6, std.f32.to_bits(w.fx.ca_pulse))
-        p.write_at(7, 0u32)
+        let src = w.fx.stats.view_of()
+        let mut_i: u64 = 0
+        while mut_i < 8u64 {
+            p.write_at(mut_i, src[mut_i])
+            mut_i += 1
+        }
+    }
+}
+
+// ---------------------------------------------------------------- exports
+
+pub fn fx_init_w(mut w: World, particles_ptr: u32, frame_ptr: u32, stats_ptr: u32) -> u32 needs { std.Unsafe } {
+    w.fx.particles_ptr = particles_ptr
+    w.fx.frame_ptr = frame_ptr
+    w.fx.stats_ptr = stats_ptr
+    fx_reset_w(mut w)
+    fx_copy_out(w)
+    1u32
+}
+
+@export("fx_init")
+pub fn fx_init(handle: u64, particles_ptr: u32, frame_ptr: u32, stats_ptr: u32) -> u32 {
+    provide { std.Unsafe } {
+        std.hot.with_box_mut<World, u32>(handle, { w => fx_init_w(mut w, particles_ptr, frame_ptr, stats_ptr) })
     }
 }
 
 @export("fx_reset")
 pub fn fx_reset(handle: u64) -> u32 {
-    std.hot.with_box_mut<World, u32>(handle, { w => fx_reset_w(mut w); fx_write_stats(w); 0u32 })
+    provide { std.Unsafe } {
+        std.hot.with_box_mut<World, u32>(handle, { w =>
+            fx_reset_w(mut w)
+            fx_copy_out(w)
+            0u32
+        })
+    }
+}
+
+@export("fx_update")
+pub fn fx_update(handle: u64, dt_us: u32, time_ms: u32, max_heat: u32, max_waves: u32, spawn_budget: u32, rate_q16: u32) -> u32 {
+    provide { std.Unsafe } {
+        std.hot.with_box_mut<World, u32>(handle, { w =>
+            let n = fx_update_w(mut w, dt_us, time_ms, max_heat, max_waves, spawn_budget, rate_q16)
+            fx_copy_out(w)
+            n
+        })
+    }
+}
+
+@export("fx_project")
+pub fn fx_project(handle: u64, width: u32, height: u32, cam_ptr: u32) -> u32 {
+    provide { std.Unsafe } {
+        std.hot.with_box_mut<World, u32>(handle, { w =>
+            let cam: [f32; 16] = [0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+            let p = std.ffi.Ptr.from_raw<f32>(cam_ptr.to_u64())
+            let mut_i: u64 = 0
+            while mut_i < 16u64 {
+                cam[mut_i] = p.read_at(mut_i)
+                mut_i += 1
+            }
+            let r = fx_project_w(mut w, width, height, cam)
+            fx_copy_out(w)
+            r
+        })
+    }
+}
+
+@export("fx_explode")
+pub fn fx_explode(handle: u64, x: f32, y: f32, z: f32, power: f32, kind: u32) -> u32 {
+    provide { std.Unsafe } {
+        std.hot.with_box_mut<World, u32>(handle, { w =>
+            fx_explode_w(mut w, x, y, z, power, kind)
+            fx_copy_out(w)
+            w.fx.explosion_count
+        })
+    }
 }
 
 @export("fx_particles_ptr")

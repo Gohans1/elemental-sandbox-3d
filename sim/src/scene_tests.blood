@@ -1,0 +1,146 @@
+namespace sim;
+
+// Blood-owned scene/preset tests (pure core, VM-safe).
+
+fn s_world(seed: u32) -> World {
+    new_world(seed)
+}
+
+fn s_count(w: World, m: u8) -> u32 {
+    count_mat(w, m.to_u32())
+}
+
+test "scene_diorama stamps the legacy Alchemist Lab layout" {
+    let w = s_world(201)
+    let n = scene_diorama_w(mut w)
+    assert n == 45866
+    assert count_mat(w, 0) == w.n.to_u32() - n
+    // Indestructible base + full floor.
+    assert get_cell_w(w, 40, 0, 40) == WALL.to_u32()
+    assert get_cell_w(w, 40, 1, 40) != AIR.to_u32()
+    // Glass tank walls: left, right, back; front stays open.
+    assert get_cell_w(w, 9, 10, 40) == GLASS.to_u32()
+    assert get_cell_w(w, 70, 10, 40) == GLASS.to_u32()
+    assert get_cell_w(w, 40, 10, 9) == GLASS.to_u32()
+    assert get_cell_w(w, 40, 10, 70) == AIR.to_u32()
+    // Play volume is clear.
+    let blocked: u32 = 0
+    let z: i32 = 10
+    while z <= 69 {
+        let y: i32 = 2
+        while y <= 48 {
+            let x: i32 = 10
+            while x <= 69 {
+                if get_cell_w(w, x, y, z) != AIR.to_u32() { blocked += 1 }
+                x += 1
+            }
+            y += 1
+        }
+        z += 1
+    }
+    assert blocked == 0
+    // Rune circle in the floor top layer.
+    let rune_crystal: u32 = 0
+    let rune_metal: u32 = 0
+    let rz: i32 = 22
+    while rz <= 57 {
+        let rx: i32 = 22
+        while rx <= 57 {
+            let m = get_cell_w(w, rx, 1, rz)
+            if m == CRYSTAL.to_u32() { rune_crystal += 1 }
+            if m == METAL.to_u32() { rune_metal += 1 }
+            rx += 1
+        }
+        rz += 1
+    }
+    assert rune_crystal >= 100
+    assert rune_metal >= 50
+}
+
+test "scene_preset 0 diorama stamps expected materials" {
+    let w = s_world(202)
+    assert scene_preset_w(mut w, 0) == 45866
+    assert s_count(w, SAND) >= 1
+    assert s_count(w, WATER) >= 1
+    assert s_count(w, ICE) >= 1
+    assert s_count(w, WOOD) >= 1
+    assert s_count(w, PLANT) >= 1
+    assert s_count(w, CRYSTAL) >= 1
+}
+
+test "scene_preset 1 volcano stamps expected materials" {
+    let w = s_world(203)
+    assert scene_preset_w(mut w, 1) == 56069
+    assert s_count(w, LAVA) > 0
+    assert s_count(w, WATER) > 0
+    assert s_count(w, STONE) > 0
+    assert s_count(w, CRYSTAL) > 0
+}
+
+test "scene_preset 2 geyser stamps expected materials" {
+    let w = s_world(204)
+    assert scene_preset_w(mut w, 2) == 50567
+    assert s_count(w, LAVA) > 0
+    assert s_count(w, WATER) > 0
+    assert s_count(w, ICE) > 0
+    assert s_count(w, PLANT) > 0
+}
+
+test "scene_preset 3 glacier stamps expected materials" {
+    let w = s_world(205)
+    assert scene_preset_w(mut w, 3) == 56603
+    assert s_count(w, ICE) > 0
+    assert s_count(w, WATER) > 0
+    assert s_count(w, CRYSTAL) > 0
+    assert s_count(w, LAVA) > 0
+    assert s_count(w, SALT) > 0
+}
+
+test "scene_preset 4 reactor stamps expected materials" {
+    let w = s_world(206)
+    assert scene_preset_w(mut w, 4) == 50499
+    assert s_count(w, GUNPOWDER) == 443
+    assert s_count(w, OIL) > 0
+    assert s_count(w, FIRE) > 0
+    assert s_count(w, METAL) > 0
+    assert s_count(w, GLASS) > 0
+}
+
+test "scene_preset 5 chemistry stamps expected materials" {
+    let w = s_world(207)
+    assert scene_preset_w(mut w, 5) == 50308
+    assert s_count(w, SODIUM) > 0
+    assert s_count(w, POTASSIUM) > 0
+    assert s_count(w, THERMITE) > 0
+    assert s_count(w, TNT) > 0
+    assert s_count(w, HYDROGEN) > 0
+    assert s_count(w, CHLORINE) > 0
+    assert s_count(w, SNOW) > 0
+    assert s_count(w, SEEDS) > 0
+    assert s_count(w, LYE) > 0
+    assert s_count(w, SOAP) > 0
+}
+
+test "Reactor preset detonates its gunpowder core within 20 ticks" {
+    let w = new_world_sized(203, 40, 24, 40)
+    reset_world(mut w)
+    build_reactor(mut w)
+    let gp0 = s_count(w, GUNPOWDER)
+    assert gp0 > 100
+    let t: u32 = 0
+    while t < 20 && s_count(w, GUNPOWDER) > gp0 / 2 {
+        step_once(mut w)
+        t += 1
+    }
+    assert s_count(w, GUNPOWDER) < gp0 / 2
+    assert s_count(w, FIRE) > 0
+}
+
+test "Thermite + Fire produces Molten Iron (102) in a small hand-built setup" {
+    let w = new_world_sized(204, 16, 12, 16)
+    let _ = fill_box(mut w, 0, 0, 0, 15, 0, 15, WALL.to_u32(), 0)
+    let _ = set_cell_w(mut w, 8, 1, 8, THERMITE.to_u32())
+    let _ = set_cell_w(mut w, 8, 2, 8, FIRE.to_u32())
+    step_once(mut w)
+    assert s_count(w, MOLTEN_IRON) >= 1
+}
