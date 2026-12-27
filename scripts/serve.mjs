@@ -7,6 +7,15 @@ import { fileURLToPath } from 'node:url';
 
 const DEFAULT_ROOT = resolve(import.meta.dir, '..', 'web');
 
+const SEC_HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'content-security-policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'no-referrer',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=(), accelerometer=(), gyroscope=()',
+  'cross-origin-opener-policy': 'same-origin',
+};
+
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -27,7 +36,7 @@ export function createStaticServer({ root = DEFAULT_ROOT } = {}) {
   return createServer(async (req, res) => {
     try {
       if (req.method !== 'GET' && req.method !== 'HEAD') {
-        res.writeHead(405, { allow: 'GET, HEAD', 'content-type': 'text/plain' }).end('method not allowed');
+        res.writeHead(405, { ...SEC_HEADERS, allow: 'GET, HEAD', 'content-type': 'text/plain' }).end('method not allowed');
         return;
       }
       const url = new URL(req.url, 'http://localhost');
@@ -35,23 +44,23 @@ export function createStaticServer({ root = DEFAULT_ROOT } = {}) {
       if (p === '/') p = '/index.html';
       const file = normalize(join(base, p));
       if (file !== base && !file.startsWith(base + sep)) {
-        res.writeHead(403, { 'content-type': 'text/plain' }).end('forbidden');
+        res.writeHead(403, { ...SEC_HEADERS, 'content-type': 'text/plain' }).end('forbidden');
         return;
       }
       const s = await stat(file);
-      if (s.isDirectory()) { res.writeHead(404, { 'content-type': 'text/plain' }).end('not found'); return; }
+      if (s.isDirectory()) { res.writeHead(404, { ...SEC_HEADERS, 'content-type': 'text/plain' }).end('not found'); return; }
       const type = TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream';
       const headers = {
+        ...SEC_HEADERS,
         'content-type': type,
         'content-length': s.size,
         'cache-control': 'no-store',
-        'x-content-type-options': 'nosniff',
       };
       if (req.method === 'HEAD') { res.writeHead(200, headers).end(); return; }
       const body = await readFile(file);
       res.writeHead(200, headers).end(body);
     } catch {
-      res.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
+      res.writeHead(404, { ...SEC_HEADERS, 'content-type': 'text/plain' }).end('not found');
     }
   });
 }

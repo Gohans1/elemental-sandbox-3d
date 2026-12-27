@@ -385,6 +385,22 @@ fn push_u32_dec(mut b: std.bytes.Bytes, v: u32) {
     b.push_u64(v.to_u64())
 }
 
+fn push_json_esc(mut b: std.bytes.Bytes, s: str) {
+    let n = s.len()
+    let i: u64 = 0
+    while i < n {
+        let c = s.byte(i)
+        if c == 34u8 { b.push_str("\\\"") }
+        else if c == 92u8 { b.push_str("\\\\") }
+        else if c == 10u8 { b.push_str("\\n") }
+        else if c == 13u8 { b.push_str("\\r") }
+        else if c == 9u8 { b.push_str("\\t") }
+        else if c < 32u8 { b.push_byte(63u8) }
+        else { b.push_byte(c) }
+        i += 1
+    }
+}
+
 fn push_f1(mut b: std.bytes.Bytes, v: f32) {
     let scaled = (v * 10.0).to_i32()
     let neg = scaled < 0
@@ -452,9 +468,9 @@ pub fn debug_json(handle: u64, out_ptr: u32, cap: u32) -> u32 {
         b.push_str(",\"helpOpen\":")
         b.push_str(if a.ui.help_open { "true" } else { "false" })
         b.push_str(",\"gpu\":\"")
-        b.push_str(a.gpu_info)
+        push_json_esc(mut b, a.gpu_info)
         b.push_str("\",\"initError\":\"")
-        b.push_str(a.render.init_error)
+        push_json_esc(mut b, a.render.init_error)
         b.push_str("\"}")
         let src = b.view_of()
         let n = std.num.min(src.len(), cap.to_u64())

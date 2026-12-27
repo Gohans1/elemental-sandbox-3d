@@ -21,6 +21,7 @@ fn push_esc(mut b: std.bytes.Bytes, s: str) {
         else if c == 60u8 { b.push_str("&lt;") }
         else if c == 62u8 { b.push_str("&gt;") }
         else if c == 34u8 { b.push_str("&quot;") }
+        else if c == 39u8 { b.push_str("&#39;") }
         else { b.push_byte(c) }
         i += 1
     }
@@ -676,6 +677,7 @@ fn data_u32(buf: [u8], n: u32) -> u32 {
     while i < lim {
         let c = buf[i]
         if c < 48u8 || c > 57u8 { break }
+        if v > 429496729u32 { break }
         v = v * 10u32 + (c - 48u8).to_u32()
         i += 1
     }

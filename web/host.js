@@ -386,9 +386,11 @@
             b = (ev.ctrlKey ? 1 : 0) | (ev.shiftKey ? 2 : 0) | (ev.altKey ? 4 : 0) | (ev.metaKey ? 8 : 0);
             c = ev.repeat ? 1 : 0;
             d = (ev.key && ev.key.length === 1) ? ev.key.charCodeAt(0) : 0;
-            if (kind === 9 && (ev.code === 'Space' || ev.code.startsWith('Arrow'))) {
+            if (kind === 9) {
               const t = ev.target;
-              if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA')) ev.preventDefault();
+              const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
+              if (typing && a !== 15 && a !== 18) return;
+              if ((ev.code === 'Space' || ev.code.startsWith('Arrow')) && !typing) ev.preventDefault();
             }
             break;
           }
