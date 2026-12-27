@@ -173,7 +173,7 @@ pub fn fxgpu_update(mut f: FxGpu, sim_h: u64, dt: f32, time: f32, cam: CameraVie
     f.particle_count = live
     if live > 0 {
         sim.api_fx_copy_particles(sim_h, mut f.particles.view_of_mut())
-        Host.wgpu_write_buffer_f32(f.particle_buf, 0, f.particles.view_of())
+        Host.wgpu_write_buffer_f32(f.particle_buf, 0, f.particles.view_of()[0..(live * 20u32).to_u64()])
     }
 
     sim.api_fx_stats(sim_h, mut f.stats)

@@ -50,7 +50,7 @@ pub fn audio_new() -> Audio {
         last_thump: -10.0,
         time: 0.0,
         rng: 0x1234567u32,
-        pcm: std.Vec.filled<f32>(2048u64, 0.0),
+        pcm: std.Vec.filled<f32>(4096u64, 0.0),
         init_error: "",
     }
 }
@@ -237,7 +237,7 @@ pub fn audio_thump(mut a: Audio) needs { Host } {
 pub fn audio_frame(mut a: Audio, dt: f32) needs { Host } {
     a.time += dt.to_f64()
     if !a.enabled || !a.unlocked { return }
-    let nf = std.f32.clamp(std.f32.round(a.sample_rate * dt), 0.0, 2048.0)
+    let nf = std.f32.clamp(std.f32.round(a.sample_rate * dt), 0.0, 4096.0)
     let n = nf.to_u32()
     if n == 0u32 { return }
     let sr = a.sample_rate

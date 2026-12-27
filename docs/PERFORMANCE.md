@@ -40,7 +40,7 @@ Notes:
 - The Blood app's JS heap is ~1–3.5 MB because all state lives in WASM linear memory; `host.js` only holds handle tables and the wasm loader.
 - The busy 107-material grid is a worst-case stress test (uniform random mix of every material, 92% filled); shipped scenes stay under ~1.2 ms per tick.
 - Frame times stay at vsync (~17.6 ms mean, ~18.2 ms p95) on desktop and mobile in this run; earlier runs with a cold shader cache showed 48–52 fps at 1080p until the adaptive scale settled.
-- `sim.wasm` is ~217 KB, `app.wasm` ~451 KB, `host.js` ~28 KB; the grid is 358,400 bytes.
+- `sim.wasm` is ~217 KB (standalone test/benchmark artifact), `app.wasm` ~452 KB (served app, includes the simulation), `host.js` ~28 KB; the grid is 358,400 bytes.
 
 ## Historical — JS shell (before the Blood app migration)
 

@@ -131,6 +131,7 @@ pub fn ui_new() -> Ui {
         help_open: false,
         boot_hidden: false,
         toast_active: false,
+        toast_timer: 0.0,
     }
 }
 
@@ -525,7 +526,16 @@ pub fn ui_toast(mut u: Ui, text: str) needs { Host } {
     Host.dom_set_text(u.hud_toast, text)
     Host.dom_set_class(u.hud_toast, "is-visible", 1u32)
     u.toast_active = true
-    Host.dom_set_timeout(2200u32, EV_TIMEOUT)
+    u.toast_timer = 2.2
+}
+
+pub fn ui_tick(mut u: Ui, dt: f32) needs { Host } {
+    if !u.toast_active { return }
+    u.toast_timer -= dt
+    if u.toast_timer <= 0.0 {
+        Host.dom_set_class(u.hud_toast, "is-visible", 0u32)
+        u.toast_active = false
+    }
 }
 
 pub fn ui_on_timeout(mut u: Ui) needs { Host } {

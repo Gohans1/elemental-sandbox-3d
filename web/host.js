@@ -165,7 +165,7 @@
           addressModeV: addrV ? 'repeat' : 'clamp-to-edge',
         });
         return addHandle(samplerTable, s);
-      } catch (err) { lastError = String(err?.message || err); console.error('[wgpu catch]', lastError); console.error('[wgpu pipeline]', lastError); return 0; }
+      } catch (err) { lastError = String(err?.message || err); console.error('[wgpu catch]', lastError); return 0; }
     },
     wgpu_create_bgl(entriesPtr, len) {
       try {
@@ -329,7 +329,7 @@
       }
       return elHandle(el);
     },
-    dom_remove(el) { getEl(el)?.remove?.(); },
+    dom_remove(el) { const n = getEl(el); if (n) { elHandles.delete(n); n.remove?.(); } dropHandle(elTable, el); },
     dom_clear(el) { getEl(el)?.replaceChildren?.(); },
     dom_set_text(el, ptr, len) { const n = getEl(el); if (n) n.textContent = readStr(ptr, len); },
     dom_set_html(el, ptr, len) { const n = getEl(el); if (n) n.innerHTML = readStr(ptr, len); },
@@ -561,10 +561,13 @@
       const cap = 8192;
       const ptr = ex.blood_alloc ? ex.blood_alloc(cap, 8) >>> 0 : 0;
       if (!ptr) return null;
+      let out = null;
       try {
         const n = ex.app_debug_json(appHandle, ptr, cap) >>> 0;
-        return JSON.parse(readStr(ptr, n));
-      } catch (err) { return { error: String(err?.message ?? err) }; }
+        out = JSON.parse(readStr(ptr, n));
+      } catch (err) { out = { error: String(err?.message ?? err) }; }
+      try { if (ex.blood_free) ex.blood_free(ptr); } catch { /* ignore */ }
+      return out;
     },
   };
 

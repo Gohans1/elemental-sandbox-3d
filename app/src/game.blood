@@ -636,6 +636,7 @@ pub fn game_key_down(mut g: Game, mut u: Ui, mut a: Audio, code: u32, mods: u32,
         return;
     }
     if (mods & (1u32 | 4u32 | 8u32)) != 0u32 { return }
+    if repeat != 0u32 { return }
     if code == 15u32 {
         if ui_help_open(u) {
             ui_close_help(mut u);

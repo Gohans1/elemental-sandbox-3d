@@ -642,6 +642,8 @@ body.is-paused .crosshair { opacity: 0.35; transform: scale(0.86); }
   .search-wrap { height: 26px; flex-basis: 108px; max-width: 108px; }
   .dock-row { flex-direction: row; align-items: center; }
   .dock-row .bar { flex: 1 1 0; min-width: 0; }
+  .dock-row .bar:first-child { flex: 1.55 1 0; }
+  .dock-row .bar:first-child .pill-btn { padding: 0 7px; }
   .pill-btn { height: 28px; padding: 0 9px; font-size: 11px; }
   .slot { height: 34px; min-width: 68px; padding: 0 9px 0 5px; }
   .touch-stick { width: 92px; height: 92px; }

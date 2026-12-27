@@ -278,6 +278,13 @@ pub fn render_init(mut r: Render, format: u32, info: str, coarse: u32, touch_poi
     ensure_targets(mut r, 1, 1)
 
     let ok = r.uniform_buf != 0 && r.post_bright != 0 && r.post_blur_h != 0 && r.post_blur_v != 0 && r.post_blur_h2 != 0 && r.post_blur_v2 != 0 && r.post_comp != 0 && r.mat_buf != 0 && r.grid_buf != 0 && r.sampler != 0 && r.scene_bgl != 0 && r.post_bgl != 0 && r.scene_pl != 0 && r.post_pl != 0 && r.scene_pipeline != 0 && r.bright_pipeline != 0 && r.blur_pipeline != 0 && r.composite_pipeline != 0 && r.scene_bg != 0 && r.bright_bg != 0 && r.blur_h_bg != 0 && r.blur_v_bg != 0 && r.blur_h2_bg != 0 && r.blur_v2_bg != 0 && r.composite_bg != 0 && r.scene_tex != 0 && r.scene_view != 0 && r.bloom_a != 0 && r.bloom_a_view != 0 && r.bloom_b != 0 && r.bloom_b_view != 0 && r.final_tex != 0 && r.final_view != 0
+    if !ok {
+        let eb: [u8; 256] = [0u8; 256]
+        let en = Host.wgpu_take_error(eb)
+        if en > 0u32 {
+            r.init_error = std.text.from_utf8_slice(eb[0..en.to_u64()]) ?? ""
+        }
+    }
     return ok
 }
 
@@ -497,6 +504,7 @@ pub fn render_frame(mut r: Render, mut fx: FxGpu, sim_h: u64, cam: CameraView, s
         fullscreen(r.composite_pipeline, r.composite_bg, swap)
     }
     Host.wgpu_submit()
+    Host.wgpu_destroy_view(swap)
 }
 
 pub fn render_destroy(mut r: Render) needs { Host } {

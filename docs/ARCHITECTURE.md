@@ -68,19 +68,20 @@ flowchart LR
 requestAnimationFrame(now)
   host.js -> app_frame(handle, now_ms)
     main.blood:
-      dt = clamp(now - last, 0, 100 ms)
+      dt = clamp(now - last, 0, 50 ms)
       fixed 60 Hz sim accumulator (catch-up clamped, paused skips stepping)
       sim_step(handle, 1) when due
       copy grid slice from sim.wasm -> pack 4 bytes/u32 -> wgpu_write_buffer
       game_update(dt): camera integration, raycast, brush strokes, audio triggers
       fx_update / fx_project -> particle buffer upload
       render_frame(): raymarch -> bloom -> composite -> post -> particles -> canvas
-      ui_update(): throttled HUD stats, hover, toast timer
-      audio_update(): synthesize PCM into the host ring
+      ui_tick(): toast timer
+      sync_hud() every 0.2 s: HUD stats, hover, selection, brush, pause
+      audio_frame(): synthesize PCM into the host ring
       return 1 when ready
 ```
 
-The grid never leaves WASM memory as a JS array: `sim_copy_grid` writes it into a scratch buffer allocated once with `blood_alloc`, and `app.wasm` packs it into u32 words and hands the pointer to `wgpu_write_buffer` (the host copies it into the GPU buffer).
+The grid never leaves WASM memory as a JS array: `sim.api_copy_grid_slice` copies it into a `Vec<u8>` inside `app.wasm`, `render_update_grid` packs it into u32 words and hands the pointer to `wgpu_write_buffer_u32` (the host copies it into the grid storage buffer). `blood_alloc` is only used for the QA `debug()` JSON scratch buffer.
 
 ## Simulation core (Blood, `sim/`)
 
@@ -129,11 +130,11 @@ Module map (interfaces in [APP_MODULES.md](APP_MODULES.md), host imports in [HOS
 
 - `state.blood` — shared structs/constants (`App`, `Render`, `FxGpu`, `Ui`, `Audio`, `Game`, `CameraView`, `Selection`, event/action/key constants).
 - `host.blood` — `extern service Host` declarations for every browser import.
-- `materials.blood` — generated 108-material table (name, formula, color, opacity, emissive, roughness, metalness, density, category, description) + `mat_fill_buffer`.
+- `materials.blood` — 108-material table (id, name, color, opacity, emissive, roughness, metalness, density, category, description) + `mat_fill_buffer` (12 floats per material for the GPU storage buffer).
 - `shaders.blood` — raw WGSL strings: raymarch, bloom bright/blur/composite, post (ACES, vignette, grain), particle alpha/add passes.
 - `render.blood` — WebGPU device setup, pipelines, bind groups, grid texture upload, per-frame render passes, resize/adaptive render scale, profiles (desktop/mobile/low).
 - `fx_gpu.blood` — particle storage buffer upload, explosion flash/trauma, particle passes.
-- `ui.blood` — builds the 108-slot hotbar, category chips, reactions legend, presets, help overlay, boot/error panels, toast, HUD stats/hover/selection/brush/pause/audio state.
+- `ui.blood` — builds the 108-slot hotbar, category chips and reactions legend; mutates the static preset/help/boot/error overlays, toast and HUD stats/hover/selection/brush/pause/audio state.
 - `audio.blood` — procedural WebAudio synthesis (pour, fire, explosion, UI clicks) into a PCM ring buffer.
 - `game.blood` — free-fly camera, pointer-lock mouse look, touch stick/look/tap, brush strokes, hotkeys, presets, pause/reset, intro camera, selection raycast.
 - `main.blood` — `app_boot`, `app_frame`, `app_event`, `app_photo_result`, `app_debug_json`, event binding, frame loop, HUD throttling, photo capture.
@@ -142,7 +143,7 @@ Exports of `app.wasm`: `memory`, `blood_alloc`, `blood_free`, `app_root`, `app_b
 
 ## Browser host shim (`web/host.js`)
 
-- Loads `sim.wasm` (zero imports) and `app.wasm` (imports resolved from the `env` object), creates the WebGPU device/adapter, then calls `app_boot(seed, gpu_status)`.
+- Loads `app.wasm` (which statically links the `elemental-sim` package; imports resolved from the `env` object), creates the WebGPU device/adapter, then calls `app_boot(seed, gpu_status)`. `web/public/sim.wasm` is not fetched at runtime — it is the standalone simulation artifact used by `tests/sim.test.mjs`, `scripts/test.mjs` and `scripts/perf.mjs`.
 - Implements every `env` import: WebGPU handle tables (shader modules, bind group layouts, pipeline layouts, pipelines, bind groups, buffers, textures, views, samplers, encoders, passes), DOM handle table + mutations/measure/viewport, event listeners mapped to `app_event` kinds, WebAudio PCM output, timers, pointer lock, fullscreen/photo canvas readback.
 - Runs the rAF loop (`app_frame`), forwards DOM events, and exposes `window.__elemental = { host: true, ready, errors, debug() }` for QA. `debug()` returns the JSON snapshot from `app_debug_json`.
 
@@ -151,7 +152,7 @@ Exports of `app.wasm`: `memory`, `blood_alloc`, `blood_free`, `app_root`, `app_b
 ```text
 sim/src/*.blood --(blood build)--> sim/sim.wasm --(scripts/build-sim.mjs)--> web/public/sim.wasm
 app/src/*.blood --(blood build)--> app/app.wasm --(scripts/build-app.mjs)--> web/public/app.wasm
-web/index.html + web/host.js + web/src/ui/hud.css + web/public/*.wasm --(scripts/serve.mjs)--> http://127.0.0.1:4173
+web/index.html + web/host.js + web/src/ui/hud.css + web/public/app.wasm --(scripts/serve.mjs)--> http://127.0.0.1:4173
 ```
 
 - `bun run build:sim` — `blood check`, release build, copy to `web/public/sim.wasm` (`--test` also runs `blood test`).
@@ -175,7 +176,7 @@ elemental-sandbox-3d/
   web/
     index.html         static DOM: HUD, overlays, touch controls (223 lines)
     host.js            thin browser host shim (590 lines)
-    public/            app.wasm, sim.wasm
+    public/            app.wasm (served), sim.wasm (standalone sim for tests/benchmarks)
     src/ui/hud.css     presentation stylesheet (672 lines)
   scripts/             build-sim.mjs, build-app.mjs, serve.mjs, test.mjs, e2e.mjs, perf.mjs
   tests/               sim.test.mjs, browser-smoke.mjs

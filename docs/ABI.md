@@ -30,7 +30,7 @@ IDs **0–21** are the original core set below. IDs **22–107** are the expande
 | 12 | plant | Plant | static solid, grows in water, flammable |
 | 13 | salt | Salt | powder, dissolves in water |
 | 14 | glass | Glass | static solid, transparent |
-| 15 | metal | Metal | static solid, acid-soluble |
+| 15 | metal | Metal | static solid, inert to acid; lava can melt it (physical) |
 | 16 | gunpowder | Gunpowder | powder, explosive |
 | 17 | ash | Ash | powder |
 | 18 | crystal | Crystal | static solid, glows, grows in water |
@@ -88,6 +88,10 @@ sim_dims() -> u64
 
 sim_count(handle: u64, material: u32) -> u32
     Number of cells with that material id.
+
+sim_count_all(handle: u64, out_ptr: u32, out_len: u32) -> u32
+    Writes the cell count for every material id 0..107 (u32 each) to out_ptr; out_len is the
+    number of u32 slots available. Returns the number of counts written.
 
 sim_tick(handle: u64) -> u64
     Current tick counter.

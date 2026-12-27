@@ -2,7 +2,6 @@ Package {
     name: "elemental-app"
     src: "src"
     entry: "app.root"
-    caps: [.Fs]
     ffi: Ffi {
         symbols: ["host_*", "wgpu_*", "dom_*", "audio_*", "app_*", "sim_*", "fx_*", "scene_*"]
         common: Link { ld_flags: ["--allow-undefined", "--export-memory"] }

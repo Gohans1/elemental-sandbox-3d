@@ -301,6 +301,7 @@ pub struct Ui {
     pub help_open: bool,
     pub boot_hidden: bool,
     pub toast_active: bool,
+    pub toast_timer: f32,
 }
 
 // ---------------------------------------------------------------- audio state
@@ -440,6 +441,7 @@ pub struct App {
     pub fps_frames: u32,
     pub time: f64,
     pub frame_count: u64,
+    pub boot_hiding: bool,
     pub photo_pending: bool,
     pub error_msg: str,
     pub mat_buf_floats: Vec<f32>,

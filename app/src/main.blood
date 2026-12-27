@@ -33,6 +33,7 @@ fn app_new(seed: u32, gpu_status: u32) -> App {
         fps_frames: 0u32,
         time: 0.0,
         frame_count: 0u64,
+        boot_hiding: false,
         photo_pending: false,
         error_msg: "",
         mat_buf_floats: std.Vec.filled<f32>(MAT_COUNT.to_u64() * 12u64, 0.0),
@@ -93,7 +94,11 @@ fn app_boot_state(mut a: App) needs { Host } {
         return
     }
     let mobile = a.render.profile != 0u8
-    fxgpu_init(mut a.fx, a.gpu_format, mobile)
+    let fx_ok = fxgpu_init(mut a.fx, a.gpu_format, mobile)
+    if !fx_ok {
+        ui_show_error(mut a.ui, "WebGPU unavailable", "This sandbox needs WebGPU", "The effects renderer could not be initialized.", a.render.init_error)
+        return
+    }
     render_resize(mut a.render, vp0, vp1, vp2)
     fxgpu_resize(mut a.fx, vp0.to_u32(), vp1.to_u32(), vp2)
     render_set_dims(mut a.render, sim.W, sim.H, sim.D)
@@ -123,7 +128,6 @@ fn app_boot_state(mut a: App) needs { Host } {
 
     a.ready = true
     a.boot_ms = Host.host_now_ms() - a.started_at
-    ui_hide_boot(mut a.ui)
     sync_hud(mut a)
     Host.dom_raf()
 }
@@ -175,6 +179,10 @@ pub fn frame(handle: u64, now_ms: f64) -> u32 needs { Host } {
 fn app_frame_state(mut a: App, now_ms: f64) -> u32 needs { Host } {
     if !a.ready { return 0u32 }
     Host.dom_raf()
+    if !a.boot_hiding && a.frame_count >= 3u64 && Host.wgpu_on_submitted() != 0u32 {
+        a.boot_hiding = true
+        ui_hide_boot(mut a.ui)
+    }
 
     let raw_dt = if a.has_last_now { (now_ms - a.last_now) / 1000.0 } else { 0.016 }
     a.last_now = now_ms
@@ -209,12 +217,22 @@ fn app_frame_state(mut a: App, now_ms: f64) -> u32 needs { Host } {
     fxgpu_update(mut a.fx, a.sim, dt.to_f32(), a.time.to_f32(), a.game.view, a.render.render_w, a.render.render_h)
     render_frame(mut a.render, mut a.fx, a.sim, a.game.view, a.game.sel, a.time.to_f32(), now_ms)
 
+    if Host.wgpu_lost() != 0u32 {
+        let lb: [u8; 256] = [0u8; 256]
+        let ln = Host.wgpu_lost_msg(lb)
+        let lmsg = std.text.from_utf8_slice(lb[0..ln.to_u64()]) ?? ""
+        ui_show_error(mut a.ui, "WebGPU device lost", "The GPU device was lost", "Reload the page to restart the renderer.", lmsg)
+        a.ready = false
+        return 0u32
+    }
+
     if a.photo_pending {
         a.photo_pending = false
         Host.dom_set_timeout(0u32, EV_TIMEOUT_PHOTO)
     }
 
     audio_frame(mut a.audio, dt.to_f32())
+    ui_tick(mut a.ui, dt.to_f32())
 
     let t1 = Host.host_now_ms()
     a.frame_ms = a.frame_ms + ((t1 - t0) - a.frame_ms) * 0.08

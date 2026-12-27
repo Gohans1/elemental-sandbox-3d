@@ -154,6 +154,8 @@ dom_set_timeout(ms, kind)                             // setTimeout(() => app_ev
 dom_raf()                                             // requestAnimationFrame(now => app_frame(handle, now))
 dom_viewport(i) -> f32                                // 0 innerWidth, 1 innerHeight, 2 dpr, 3 coarse(0/1), 4 touchPoints, 5 reducedMotion(0/1), 6 uaMobile(0/1), 7 smallScreen(0/1)
 dom_canvas() -> u32                                   // the #game-canvas element handle
+dom_document() -> u32                                 // the document element handle
+dom_window() -> u32                                   // the window element handle
 ```
 
 ### Audio (`audio_*`)
@@ -169,6 +171,7 @@ audio_state() -> u32               // 0 none, 1 suspended, 2 running, 3 unavaila
 
 ```text
 host_log(level, msg: [u8])         // console.log/warn/error
+host_now_ms() -> f64               // performance.now()
 host_storage_get(key: [u8], out: [u8]) -> u32
 host_storage_set(key: [u8], val: [u8])
 ```
