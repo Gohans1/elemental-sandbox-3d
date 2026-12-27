@@ -421,7 +421,7 @@ fn push_json_esc(mut b: std.bytes.Bytes, s: str) {
 }
 
 fn push_f1(mut b: std.bytes.Bytes, v: f32) {
-    let scaled = (v * 10.0).to_i32()
+    let scaled = if v < 0.0 { -((-v * 10.0 + 0.5).to_i32()) } else { (v * 10.0 + 0.5).to_i32() }
     let neg = scaled < 0
     let abs = if neg { -scaled } else { scaled }
     if neg { b.push_str("-") }
