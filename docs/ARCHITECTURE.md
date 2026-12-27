@@ -1,78 +1,97 @@
 # Architecture
 
-Elemental Sandbox 3D is three layers with one contract between each pair:
+Elemental Sandbox 3D is **100% Blood** for all logic, with JavaScript reduced to a thin browser host shim:
 
-1. **Simulation core** — Blood (`sim/`) compiled to `sim.wasm` (WebAssembly, zero host imports).
-2. **Renderer** — WebGPU fullscreen ray-marcher + HDR post stack (`web/src/render/`).
-3. **Shell, gameplay and HUD** — plain ES modules (`web/src/main.js`, `game/`, `scene/`, `ui/`).
+1. **Simulation core** — Blood package `sim/` compiled to `sim.wasm` (WebAssembly, zero host imports): 108-material grid, accurate chemistry, effects particles, diorama and presets.
+2. **App** — Blood package `app/` compiled to `app.wasm` (imports only the host service in [HOST_ABI.md](HOST_ABI.md)): WebGPU renderer + WGSL strings, effects GPU upload, HUD state/DOM mutations, procedural audio synthesis, camera/game loop, input handling, boot/frame/event exports.
+3. **Browser host shim** — `web/host.js` (590 lines): implements the `env` imports (raw WebGPU calls, DOM mutations/events, WebAudio PCM output, rAF, wasm loading) and exposes `window.__elemental` for QA. No game logic lives in JS.
 
-No bundler, no runtime dependencies, no network assets. The browser loads `web/index.html` and native ES modules directly.
+No bundler, no runtime dependencies, no network assets. The browser loads `web/index.html` (static DOM, 223 lines), `web/src/ui/hud.css` (672 lines) and `web/host.js`.
 
 ## Data flow
 
 ```mermaid
 flowchart LR
-  subgraph Input["Player input"]
+  subgraph Input["Player input (DOM events)"]
     KB["Keyboard / mouse<br/>WASD, Space, C, Shift, LMB, RMB, wheel, 1-9, R, P, H"]
     TC["Touch<br/>#touch-stick, canvas drag/tap, Erase, brush +/-"]
     HUD["HUD buttons<br/>hotbar, presets, reset, pause, audio, photo, help"]
   end
 
-  subgraph Core["Blood WASM core (sim.wasm)"]
-    SIM["sim_step / sim_place / sim_place_box<br/>sim_raycast / sim_copy_grid"]
+  subgraph Host["web/host.js (browser shim)"]
+    EV["event listeners -> app_event(handle, kind, a..f)"]
+    GPU["WebGPU executor<br/>buffers, textures, pipelines, passes"]
+    DOM["DOM bridge<br/>setText / setClass / setStyle / measure"]
+    AUD["WebAudio PCM ring"]
+    RAF["requestAnimationFrame -> app_frame(handle, now_ms)"]
+  end
+
+  subgraph App["Blood app (app.wasm)"]
+    MAIN["main.blood<br/>boot / frame / event / debug"]
+    GAME["game.blood<br/>camera, brush, presets, input"]
+    RENDER["render.blood + shaders.blood<br/>raymarch, bloom, composite, post"]
+    FX["fx_gpu.blood<br/>particle upload + passes"]
+    UI["ui.blood<br/>hotbar, HUD, overlays, toast"]
+    AUDIO["audio.blood<br/>procedural PCM synthesis"]
+    MATS["materials.blood<br/>108-material table"]
+  end
+
+  subgraph Sim["Blood sim (sim.wasm)"]
+    SIM["sim_step / sim_place / sim_raycast<br/>scene_preset / fx_update / fx_project"]
     GRID[("grid: 80 x 56 x 80 u8<br/>x + W*(y + H*z)")]
   end
 
-  subgraph Shell["JS shell (web/src)"]
-    WRAP["sim.js<br/>WASM wrapper"]
-    GAME["game.js<br/>camera, brush, presets, SFX"]
-    MAIN["main.js<br/>boot + frame loop"]
-    BRIDGE["ui/bridge.js<br/>HUD events"]
-  end
-
-  subgraph GPU["WebGPU renderer (renderer.js)"]
-    TEX["grid texture<br/>(r8uint 3D)"]
-    RM["raymarch.wgsl<br/>DDA voxels, lighting, shadows, AO, emissive"]
-    POST["post.js<br/>bloom, ACES, vignette, grain"]
-    CANVAS["canvas"]
-  end
-
-  KB --> GAME
-  TC --> GAME
-  HUD --> BRIDGE --> GAME
-  GAME -- "raycast + place/erase" --> WRAP
-  WRAP --> SIM
+  KB --> EV
+  TC --> EV
+  HUD --> EV
+  EV --> MAIN --> GAME
+  RAF --> MAIN
+  MAIN --> GAME
+  MAIN --> RENDER
+  MAIN --> FX
+  MAIN --> UI
+  MAIN --> AUDIO
+  GAME -- "raycast + place/erase" --> SIM
+  MAIN -- "sim_step / copy grid slice" --> SIM
   SIM <--> GRID
-  MAIN -- "sim.step(1) each frame" --> WRAP
-  MAIN -- "sim.copyGrid()" --> WRAP
-  WRAP -- "Uint8Array view" --> TEX
-  TEX --> RM --> POST --> CANVAS
-  GAME -- "camera + selection" --> RM
-  MAIN -- "setStats / setHover / setPaused" --> BRIDGE
+  MATS --> RENDER
+  RENDER -- "wgpu_* imports" --> GPU
+  FX -- "wgpu_* imports" --> GPU
+  UI -- "dom_* imports" --> DOM
+  AUDIO -- "audio_* imports" --> AUD
+  GPU --> CANVAS["canvas"]
 ```
 
 ### One frame
 
 ```text
 requestAnimationFrame(now)
-  dt = clamp(now - last, 0, 50 ms)
-  if (!game.paused) sim.step(1)            // one cellular-automaton tick in WASM
-  renderer.updateGrid(sim.copyGrid())      // copy grid bytes into WASM scratch, upload to GPU texture
-  game.update(dt)                          // camera integration, raycast, brush strokes, SFX
-  renderer.render(game.camera, game.selection, now / 1000)
-  every 0.2 s: ui.setStats({ fps, particles, tick, frameMs }), ui.setHover(...)
+  host.js -> app_frame(handle, now_ms)
+    main.blood:
+      dt = clamp(now - last, 0, 100 ms)
+      fixed 60 Hz sim accumulator (catch-up clamped, paused skips stepping)
+      sim_step(handle, 1) when due
+      copy grid slice from sim.wasm -> pack 4 bytes/u32 -> wgpu_write_buffer
+      game_update(dt): camera integration, raycast, brush strokes, audio triggers
+      fx_update / fx_project -> particle buffer upload
+      render_frame(): raymarch -> bloom -> composite -> post -> particles -> canvas
+      ui_update(): throttled HUD stats, hover, toast timer
+      audio_update(): synthesize PCM into the host ring
+      return 1 when ready
 ```
 
-The grid never leaves WASM memory as a JS array: `sim_copy_grid` writes it into a scratch buffer allocated once with `blood_alloc`, and the renderer uploads that `Uint8Array` view to a GPU texture.
+The grid never leaves WASM memory as a JS array: `sim_copy_grid` writes it into a scratch buffer allocated once with `blood_alloc`, and `app.wasm` packs it into u32 words and hands the pointer to `wgpu_write_buffer` (the host copies it into the GPU buffer).
 
-## Simulation core (Blood)
+## Simulation core (Blood, `sim/`)
 
-- Source: `sim/src/lib.blood` (world struct, ABI exports, brushes, DDA raycast) and `sim/src/sim.blood` (the tick: powders, liquids, gases, fire, explosions, reactions).
+- Source: `sim/src/lib.blood` (world struct, ABI exports, brushes, DDA raycast), `sim/src/sim.blood` (the tick: powders, liquids, gases, fire, explosions, reactions), `sim/src/react.blood` (reaction table), `sim/src/fx.blood` (effects particles), `sim/src/scene.blood` (diorama + presets), `sim/src/api.blood` (plain Blood API used by `app/`).
 - Package: `sim/package.blood`. Build: `blood build --emit cdylib --target wasm32-unknown-unknown --release -o sim.wasm`.
 - Grid: **80 × 56 × 80 = 358,400 cells**, one `u8` material id per cell, `y = 0` at the bottom, index `x + W * (y + H * z)`.
 - Deterministic xorshift32 RNG seeded by `sim_init(seed)`; `sim_reset` clears the grid, tick and RNG so a replay is bit-identical.
 - Sweep order is bottom-to-top, x fastest; a `moved` byte per cell prevents double moves in one tick.
 - Per-cell `life` byte drives fire/steam/smoke lifetimes, the "leaves ash" flag and the gunpowder fuse.
+- Scene exports: `scene_diorama(handle)` and `scene_preset(handle, preset)` (0 diorama, 1 volcano, 2 geyser, 3 glacier, 4 reactor, 5 chemistry).
+- Effects exports: `fx_init`, `fx_reset`, `fx_update`, `fx_project`, `fx_explode`, `fx_particles_ptr`, `fx_frame_ptr`, `fx_stats_ptr`.
 
 ### ABI summary (full text in [ABI.md](ABI.md))
 
@@ -91,7 +110,7 @@ The grid never leaves WASM memory as a JS array: `sim_copy_grid` writes it into 
 | `sim_tick(handle) -> u64` | Current tick. |
 | `sim_get_cell / sim_set_cell` | Direct cell access for tools and tests (255 out of bounds; set refuses Wall). |
 
-`blood_alloc` / `blood_free` are emitted by Blood's runtime and used by `web/src/sim.js` for the grid scratch buffer.
+`blood_alloc` / `blood_free` are emitted by Blood's runtime and used by `app/` for scratch buffers.
 
 ### Chemistry implemented in the tick
 
@@ -102,56 +121,65 @@ The simulation implements the **accurate chemistry** specified in [CHEMISTRY_ACC
 - **C1–C36 — metals, minerals, water & phase changes:** rusting, copper oxidation, alkali-metal + water, calcium/quicklime/slaked lime chain, saponification, lava + sand/water/ice/snow, molten iron quenching, clay/cement/brick/mud, snow/ice/wax/egg melting, sponge absorption/drying, soap/salt/sugar/honey dissolution, brine evaporation, caramelisation, seeds germination, plant/crystal growth, milk curdling.
 - **Removed fake rules:** acid does not dissolve sand/stone/wood/metal/paper/food into smoke, acid + water stays acid, uranium is inert, lead is inert in lava, lye + water does not make soapy water, soapy water does not destroy oil, chlorine + ammonia does not make smoke.
 
-The full tables, equations and honest simplifications (air as an O₂-containing atmosphere, "packet" cells, Salt as NaCl/KCl, etc.) are in [CHEMISTRY_ACCURATE.md](CHEMISTRY_ACCURATE.md). The earlier stylised catalogue in [CHEMISTRY.md](CHEMISTRY.md) is kept for history only.
+The full tables, equations and honest simplifications are in [CHEMISTRY_ACCURATE.md](CHEMISTRY_ACCURATE.md). The earlier stylised catalogue in [CHEMISTRY.md](CHEMISTRY.md) is kept for history only.
 
-## Renderer (WebGPU)
+## Blood app (`app/`)
 
-- `Renderer.create(canvas, MATERIALS)` requests a high-performance adapter, throws a clear error when WebGPU is missing, and builds the pipelines once.
-- The grid is uploaded as a 3D `r8uint` texture; materials are a 12-float storage buffer built from `web/src/scene/materials.js` (albedo, opacity, emissive, roughness, metalness, density, category).
-- `raymarch.wgsl` marches the voxel grid per pixel with DDA, shades with sun + sky light, soft shadows, ambient occlusion, emissive glow and water/glass transparency; the selection brush is drawn as a highlight.
-- `post.js` runs HDR bloom, ACES tone mapping, vignette and film grain.
-- Render profiles: `desktop` (DPR ≤ 2, 3 shadow taps, 2 bloom passes), `mobile` (DPR ≤ 1.5, 0.65 initial scale, 1 tap, 1 bloom pass), `low` (software adapters). Render scale adapts at runtime to hold frame rate.
-- `getStats()` returns `{ fps, frameMs, gpu, backend, width, height, ... }`; `backend` is `"webgpu"`.
+Module map (interfaces in [APP_MODULES.md](APP_MODULES.md), host imports in [HOST_ABI.md](HOST_ABI.md)):
 
-## Shell, gameplay and HUD
+- `state.blood` — shared structs/constants (`App`, `Render`, `FxGpu`, `Ui`, `Audio`, `Game`, `CameraView`, `Selection`, event/action/key constants).
+- `host.blood` — `extern service Host` declarations for every browser import.
+- `materials.blood` — generated 108-material table (name, formula, color, opacity, emissive, roughness, metalness, density, category, description) + `mat_fill_buffer`.
+- `shaders.blood` — raw WGSL strings: raymarch, bloom bright/blur/composite, post (ACES, vignette, grain), particle alpha/add passes.
+- `render.blood` — WebGPU device setup, pipelines, bind groups, grid texture upload, per-frame render passes, resize/adaptive render scale, profiles (desktop/mobile/low).
+- `fx_gpu.blood` — particle storage buffer upload, explosion flash/trauma, particle passes.
+- `ui.blood` — builds the 108-slot hotbar, category chips, reactions legend, presets, help overlay, boot/error panels, toast, HUD stats/hover/selection/brush/pause/audio state.
+- `audio.blood` — procedural WebAudio synthesis (pour, fire, explosion, UI clicks) into a PCM ring buffer.
+- `game.blood` — free-fly camera, pointer-lock mouse look, touch stick/look/tap, brush strokes, hotkeys, presets, pause/reset, intro camera, selection raycast.
+- `main.blood` — `app_boot`, `app_frame`, `app_event`, `app_photo_result`, `app_debug_json`, event binding, frame loop, HUD throttling, photo capture.
 
-- `web/src/main.js` boots Sim → Renderer → diorama → Game, shows the loading overlay and the error panel, runs the frame loop and exposes `window.__elemental = { sim, renderer, game, ready, fps, frameMs, errors, ... }` for QA.
-- `web/src/game/game.js` owns the free-fly camera, pointer-lock mouse look, touch look/tap, brush strokes, hotkeys, presets, pause/reset and procedural WebAudio SFX. On coarse pointers it never requests pointer lock; it uses the virtual stick and tap-to-place/erase instead.
-- `web/src/scene/diorama.js` stamps the alchemist-lab diorama (glass tank, vessels, books, candles, crystals, plants, rune circle) through the same brush ABI.
-- `web/src/game/presets.js` builds the scene presets (Alchemist Lab, Volcano, Geyser, Glacier, Reactor, and more) on top of the diorama.
-- `web/src/ui/bridge.js` is the stable HUD event bridge (`select`, `preset`, `action`); `ui/shell.js` handles boot overlay, help overlay, error panel and PNG photo export.
+Exports of `app.wasm`: `memory`, `blood_alloc`, `blood_free`, `app_root`, `app_boot`, `app_frame`, `app_event`, `app_photo_result`, `app_debug_json`.
+
+## Browser host shim (`web/host.js`)
+
+- Loads `sim.wasm` (zero imports) and `app.wasm` (imports resolved from the `env` object), creates the WebGPU device/adapter, then calls `app_boot(seed, gpu_status)`.
+- Implements every `env` import: WebGPU handle tables (shader modules, bind group layouts, pipeline layouts, pipelines, bind groups, buffers, textures, views, samplers, encoders, passes), DOM handle table + mutations/measure/viewport, event listeners mapped to `app_event` kinds, WebAudio PCM output, timers, pointer lock, fullscreen/photo canvas readback.
+- Runs the rAF loop (`app_frame`), forwards DOM events, and exposes `window.__elemental = { host: true, ready, errors, debug() }` for QA. `debug()` returns the JSON snapshot from `app_debug_json`.
 
 ## Build and test pipeline
 
 ```text
 sim/src/*.blood --(blood build)--> sim/sim.wasm --(scripts/build-sim.mjs)--> web/public/sim.wasm
-web/index.html + web/src/**  --(scripts/serve.mjs)--> http://127.0.0.1:4173
+app/src/*.blood --(blood build)--> app/app.wasm --(scripts/build-app.mjs)--> web/public/app.wasm
+web/index.html + web/host.js + web/src/ui/hud.css + web/public/*.wasm --(scripts/serve.mjs)--> http://127.0.0.1:4173
 ```
 
-- `bun run build:sim` — `blood check`, `blood test`, release build, copy to `web/public/sim.wasm`.
+- `bun run build:sim` — `blood check`, release build, copy to `web/public/sim.wasm` (`--test` also runs `blood test`).
+- `bun run build:app` — `blood check`, release build, copy to `web/public/app.wasm`.
+- `bun run build` — both.
 - `bun run dev` — zero-dependency static server for `web/` (correct `application/wasm` MIME, no-store cache).
-- `bun run test` — shell smoke tests (`scripts/test.mjs`).
-- `bun tests/sim.test.mjs` — full ABI + chemistry conformance suite (47 tests).
-- `bun tests/browser-smoke.mjs` — real-browser smoke test with agent-browser (desktop + mobile emulation).
-- `bun run verify` — end-to-end browser verification (`scripts/verify.mjs`).
+- `bun run test` — ABI smoke + chemistry conformance suite (`scripts/test.mjs`, 146 checks).
+- `bun tests/sim.test.mjs` — full ABI + chemistry conformance suite (146 checks).
+- `bun tests/browser-smoke.mjs` — self-contained real-browser smoke (own Chrome + CDP, desktop + mobile, 39 checks).
+- `bun run verify` — same as browser-smoke.
+- `bun scripts/e2e.mjs` — attach to a running Chrome on CDP port 9333 (dev loop, 22 checks).
+- `bun scripts/perf.mjs` — simulation + web benchmarks (raw wasm + Chrome/CDP).
 
 ## Project layout
 
 ```text
 elemental-sandbox-3d/
-  sim/                 Blood package: src/lib.blood, src/sim.blood, package.blood, sim.wasm
+  sim/                 Blood package: src/lib.blood, sim.blood, react.blood, fx.blood, scene.blood, api.blood, tests, sim.wasm
+  app/                 Blood package: src/state.blood, host.blood, materials.blood, shaders.blood, render.blood,
+                       fx_gpu.blood, ui.blood, audio.blood, game.blood, main.blood, app.wasm
   web/
-    index.html         HUD, overlays, touch controls
-    public/sim.wasm    built simulation core served to the browser
-    src/
-      main.js          boot + frame loop + window.__elemental
-      sim.js           WASM loader/wrapper
-      render/          renderer.js, shaders/raymarch.js, shaders/post.js
-      scene/           materials.js (shared table), diorama.js
-      game/            game.js, camera.js, presets.js, audio.js, sim-adapter.js
-      ui/              bridge.js, shell.js, hud.css
-  scripts/             build-sim.mjs, serve.mjs, test.mjs, verify.mjs
+    index.html         static DOM: HUD, overlays, touch controls (223 lines)
+    host.js            thin browser host shim (590 lines)
+    public/            app.wasm, sim.wasm
+    src/ui/hud.css     presentation stylesheet (672 lines)
+  scripts/             build-sim.mjs, build-app.mjs, serve.mjs, test.mjs, e2e.mjs, perf.mjs
   tests/               sim.test.mjs, browser-smoke.mjs
-  docs/                ABI.md, CONTRACTS.md, REVIEW_RUBRIC.md, ARCHITECTURE.md, QA.md, CREDITS.md, screenshots/
+  docs/                ABI.md, HOST_ABI.md, APP_MODULES.md, CHEMISTRY_ACCURATE.md, CHEMISTRY.md, CONTRACTS.md,
+                       REVIEW_RUBRIC.md, ARCHITECTURE.md, QA.md, PERFORMANCE.md, CREDITS.md, screenshots/
   README.md, LICENSE, .gitignore, package.json
 ```

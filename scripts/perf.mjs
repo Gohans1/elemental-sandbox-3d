@@ -8,9 +8,9 @@
 // per-frame copyGrid + 4-byte packing the shell does every frame.
 // Part 2 (web): serves web/ on a private port, launches its own headed Chrome with WebGPU and
 // remote debugging (CDP, no Playwright/agent-browser), and samples boot time, FPS / frame time,
-// renderer stats and JS heap at 1440x900 and 1920x1080 on the desktop profile and on the forced
-// mobile profile (touch + Android UA + mobile viewport). A second uncapped launch
-// (--disable-frame-rate-limit) measures raw frame cost without vsync.
+// renderer stats (window.__elemental.debug()) and JS heap at 1440x900 and 1920x1080 on the
+// desktop profile and on the forced mobile profile (touch + Android UA + mobile viewport).
+// A second uncapped launch (--disable-frame-rate-limit) measures raw frame cost without vsync.
 // Always closes its own browser and server, even on failure.
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -98,16 +98,59 @@ function gridSummary(sim, maxMat) {
   return { nonAir, distinct };
 }
 
+const PRESET_META = [
+  { id: 'diorama', name: 'Alchemist Lab' },
+  { id: 'volcano', name: 'Volcano' },
+  { id: 'geyser', name: 'Geyser' },
+  { id: 'glacier', name: 'Glacier' },
+  { id: 'reactor', name: 'Reactor' },
+  { id: 'chemistry', name: 'Chemistry Lab' },
+];
+
+// Raw wrapper over web/public/sim.wasm (zero imports) — the same calls web/host.js makes.
+class RawSim {
+  constructor(instance, seed) {
+    const ex = instance.exports;
+    this.ex = ex;
+    this.memory = ex.memory;
+    if (typeof ex.__wasm_call_ctors === 'function') ex.__wasm_call_ctors();
+    if ((ex.sim_root() >>> 0) !== 0x454C454D) throw new Error('sim_root mismatch');
+    const packed = ex.sim_dims();
+    this.w = Number(packed & 0xFFFFn);
+    this.h = Number((packed >> 16n) & 0xFFFFn);
+    this.d = Number((packed >> 32n) & 0xFFFFn);
+    this.dims = { w: this.w, h: this.h, d: this.d };
+    this.cells = this.w * this.h * this.d;
+    this.handle = ex.sim_init(seed >>> 0);
+    if (this.handle === 0n) throw new Error('sim_init returned null handle');
+    this.gridPtr = ex.blood_alloc(this.cells, 16) >>> 0;
+    if (!this.gridPtr) throw new Error('blood_alloc failed');
+    this._view = null;
+    this._buf = null;
+  }
+  reset() { this.ex.sim_reset(this.handle); }
+  sceneDiorama() { return this.ex.scene_diorama(this.handle) >>> 0; }
+  scenePreset(i) { return this.ex.scene_preset(this.handle, i >>> 0) >>> 0; }
+  step(n = 1) { this.ex.sim_step(this.handle, n >>> 0); }
+  tick() { return Number(this.ex.sim_tick(this.handle)); }
+  count(m) { return this.ex.sim_count(this.handle, m >>> 0) >>> 0; }
+  setCell(x, y, z, m) { return this.ex.sim_set_cell(this.handle, x | 0, y | 0, z | 0, m >>> 0) >>> 0; }
+  copyGrid() {
+    const n = this.ex.sim_copy_grid(this.handle, this.gridPtr, this.cells) >>> 0;
+    if (n !== this.cells) throw new Error('sim_copy_grid copied ' + n + ' of ' + this.cells + ' bytes');
+    const buf = this.memory.buffer;
+    if (this._buf !== buf) { this._buf = buf; this._view = new Uint8Array(buf, this.gridPtr, this.cells); }
+    return this._view;
+  }
+}
+
 async function benchSim() {
   if (!existsSync(WASM_PATH)) throw new Error('missing ' + WASM_PATH + ' — run bun scripts/build-sim.mjs first');
   const bytes = readFileSync(WASM_PATH);
   const module = await WebAssembly.compile(bytes);
   const imports = WebAssembly.Module.imports(module);
   const instance = await WebAssembly.instantiate(module, {});
-  const { Sim } = await import('../web/src/sim.js');
-  const { buildDiorama } = await import('../web/src/scene/diorama.js');
-  const { PRESETS, applyPreset } = await import('../web/src/game/presets.js');
-  const sim = new Sim(instance, SEED);
+  const sim = new RawSim(instance, SEED);
   const { w, h, d } = sim.dims;
   const cells = w * h * d;
   const maxMat = probeMaxMat(sim);
@@ -117,10 +160,10 @@ async function benchSim() {
 
   const scenarios = [
     { id: 'empty', label: 'Empty world (all air)', build: () => { sim.reset(); return 0; } },
-    { id: 'diorama', label: 'Alchemist lab diorama', build: () => { sim.reset(); return buildDiorama(sim).placed; } },
-    ...PRESETS.map((p) => ({
+    { id: 'diorama', label: 'Alchemist lab diorama', build: () => sim.sceneDiorama() },
+    ...PRESET_META.slice(1).map((p, i) => ({
       id: 'preset:' + p.id, label: 'Preset — ' + p.name,
-      build: () => { applyPreset(sim, p, { buildDiorama, dims: sim.dims }); return gridSummary(sim, maxMat).nonAir; },
+      build: () => sim.scenePreset(i + 1),
     })),
     { id: 'busy96', label: 'Busy mixed ' + (maxMat + 1) + '-material grid (uniform, 8% air)', build: () => { sim.reset(); return fillBusy96(sim, maxMat); } },
   ];
@@ -139,7 +182,7 @@ async function benchSim() {
     const after = gridSummary(sim, maxMat);
     const step = summarize(samples);
 
-    // Per-frame shell work: sim_copy_grid + packing 4 bytes into u32 words (same loop as renderer.updateGrid).
+    // Per-frame shell work: sim_copy_grid + packing 4 bytes into u32 words (same loop as render.blood's grid upload).
     const words = new Uint32Array(Math.ceil(cells / 4));
     let copySum = 0, packSum = 0;
     for (let k = 0; k < copyIters; k++) {
@@ -337,26 +380,21 @@ async function waitReady(cdp, timeoutMs = 90000) {
   return st;
 }
 
-const HOOK_JS = "(() => { const e = window.__elemental; if (!e || e.__perfHooked) return !!e; const acc = window.__perfAcc = { step: 0, copy: 0, grid: 0, game: 0, render: 0, frames: 0 }; const wrap = (obj, name, key) => { const orig = obj[name].bind(obj); obj[name] = (...a) => { const t = performance.now(); const out = orig(...a); acc[key] += performance.now() - t; if (key === 'render') acc.frames++; return out; }; }; wrap(e.sim, 'step', 'step'); wrap(e.sim, 'copyGrid', 'copy'); wrap(e.renderer, 'updateGrid', 'grid'); wrap(e.game, 'update', 'game'); wrap(e.renderer, 'render', 'render'); e.__perfHooked = true; return true; })()";
-
 function sampleExpr(ms) {
-  return "(async () => { const e = window.__elemental; const acc = window.__perfAcc; for (const k of Object.keys(acc)) acc[k] = 0; const times = []; const t0 = performance.now(); let last = t0; await new Promise((resolve) => { function tick(now) { times.push(now - last); last = now; if (now - t0 < " + ms + ") requestAnimationFrame(tick); else resolve(); } requestAnimationFrame(tick); }); const dur = performance.now() - t0; const sorted = times.slice().sort((a, b) => a - b); const sum = times.reduce((a, b) => a + b, 0); const pct = (p) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] || 0; const s = e.renderer.getStats(); const n = Math.max(1, acc.frames); const heap = performance.memory ? { usedMB: +(performance.memory.usedJSHeapSize / 1048576).toFixed(2), totalMB: +(performance.memory.totalJSHeapSize / 1048576).toFixed(2) } : null; return { frames: times.length, durationMs: +dur.toFixed(1), fps: +(times.length / (dur / 1000)).toFixed(1), frameMs: { mean: +(sum / times.length).toFixed(2), p50: +pct(0.5).toFixed(2), p95: +pct(0.95).toFixed(2), p99: +pct(0.99).toFixed(2), max: +sorted[sorted.length - 1].toFixed(2) }, long25: times.filter((t) => t > 25).length, long50: times.filter((t) => t > 50).length, cpuMs: { simStep: +(acc.step / n).toFixed(3), copyGrid: +(acc.copy / n).toFixed(3), updateGrid: +(acc.grid / n).toFixed(3), gameUpdate: +(acc.game / n).toFixed(3), renderSubmit: +(acc.render / n).toFixed(3), total: +((acc.step + acc.copy + acc.grid + acc.game + acc.render) / n).toFixed(3) }, stats: s, appFps: +Number(e.fps).toFixed(1), appFrameMs: +Number(e.frameMs).toFixed(2), heap, tick: e.sim.tick(), particles: e.sim.particleCount(), viewport: { innerW: innerWidth, innerH: innerHeight, dpr: devicePixelRatio, canvasW: e.renderer.canvas.width, canvasH: e.renderer.canvas.height }, profile: e.renderer.profile, quality: e.renderer.quality, shadowTaps: e.renderer.shadowTaps, bloomPasses: e.renderer.bloomPasses, renderScale: +e.renderer.renderScale.toFixed(3), adaptive: e.renderer.adaptive }; })()";
+  return "(async () => { const e = window.__elemental; const times = []; const t0 = performance.now(); let last = t0; await new Promise((resolve) => { function tick(now) { times.push(now - last); last = now; if (now - t0 < " + ms + ") requestAnimationFrame(tick); else resolve(); } requestAnimationFrame(tick); }); const dur = performance.now() - t0; const sorted = times.slice().sort((a, b) => a - b); const sum = times.reduce((a, b) => a + b, 0); const pct = (p) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] || 0; const d = e.debug(); const heap = performance.memory ? { usedMB: +(performance.memory.usedJSHeapSize / 1048576).toFixed(2), totalMB: +(performance.memory.totalJSHeapSize / 1048576).toFixed(2) } : null; return { frames: times.length, durationMs: +dur.toFixed(1), fps: +(times.length / (dur / 1000)).toFixed(1), frameMs: { mean: +(sum / times.length).toFixed(2), p50: +pct(0.5).toFixed(2), p95: +pct(0.95).toFixed(2), p99: +pct(0.99).toFixed(2), max: +sorted[sorted.length - 1].toFixed(2) }, long25: times.filter((t) => t > 25).length, long50: times.filter((t) => t > 50).length, stats: { width: d.renderW, height: d.renderH, gpu: d.gpu, profile: d.profile, renderScale: d.renderScale, fxParticles: d.fxParticles, tick: d.tick, bootMs: d.bootMs }, appFps: +Number(d.fps).toFixed(1), appFrameMs: +Number(d.frameMs).toFixed(2), heap, tick: d.tick, viewport: { innerW: innerWidth, innerH: innerHeight, dpr: devicePixelRatio, canvasW: d.renderW, canvasH: d.renderH }, profile: d.profile, renderScale: d.renderScale }; })()";
 }
 
 async function sample(cdp, ms) {
   return await evaluate(cdp, sampleExpr(ms));
 }
 
-// Wait for shader-compile warmup and for the adaptive render scale to stop moving, so a sample
-// reflects steady-state play rather than the first-frame compile hitch.
+// Wait for shader-compile warmup and steady-state play before sampling.
 async function settle(cdp, { minFrames = 150, minMs = 2500, maxMs = 14000 } = {}) {
   const t0 = Date.now();
-  let lastScale = null, stableSince = 0, last = null;
+  let last = null;
   while (Date.now() - t0 < maxMs) {
-    last = await evaluate(cdp, "(() => { const st = window.__elemental.renderer.getStats(); return { frames: st.frames, scale: st.renderScale, w: st.width, h: st.height }; })()");
-    const now = Date.now();
-    if (last.scale !== lastScale) { lastScale = last.scale; stableSince = now; }
-    if (last.frames >= minFrames && now - t0 >= minMs && now - stableSince >= 900) return last;
+    last = await evaluate(cdp, "(() => { const d = window.__elemental.debug(); return { tick: d.tick, scale: d.renderScale, w: d.renderW, h: d.renderH, fps: d.fps }; })()");
+    if (last.tick >= minFrames && Date.now() - t0 >= minMs) return last;
     await sleep(250);
   }
   return last;
@@ -366,9 +404,6 @@ async function settle(cdp, { minFrames = 150, minMs = 2500, maxMs = 14000 } = {}
 async function firstFrames(cdp, n = 12) {
   return await evaluate(cdp, "(async () => { const times = []; let last = performance.now(); await new Promise((res) => { let k = 0; function tick(now) { times.push(+(now - last).toFixed(1)); last = now; if (++k < " + n + ") requestAnimationFrame(tick); else res(); } requestAnimationFrame(tick); }); return { intervals: times, maxMs: Math.max(...times), totalMs: +times.reduce((a, b) => a + b, 0).toFixed(1) }; })()");
 }
-
-// Same deterministic 96-material mix as the Bun benchmark, stamped through sim.setCell in the page.
-const FILL_BUSY96_JS = "(() => { const s = window.__elemental.sim; const { w, h, d } = s.dims; let maxMat = 0; for (let m = 107; m >= 1; m--) { if (s.setCell(0, 0, 0, m) === 1) { maxMat = m; s.setCell(0, 0, 0, 0); break; } } let placed = 0; for (let z = 0; z < d; z++) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = x + w * (y + h * z); let hv = (i + 0x9e3779b9) >>> 0; hv = Math.imul(hv ^ (hv >>> 16), 0x21f0aaad) >>> 0; hv = Math.imul(hv ^ (hv >>> 15), 0x735a2d97) >>> 0; hv = (hv ^ (hv >>> 15)) >>> 0; if (hv % 100 < 8) continue; placed += s.setCell(x, y, z, 1 + ((hv >>> 8) % maxMat)); } return { placed, maxMat }; })()";
 
 async function setViewport(cdp, width, height, { mobile = false, touch = false, dpr = 1 } = {}) {
   await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile, screenWidth: width, screenHeight: height });
@@ -396,9 +431,9 @@ async function runWebSession({ uncapped }) {
     const fm = data.frameMs;
     console.log(
       '  web ' + id.padEnd(30) + ' fps ' + String(data.fps).padStart(6) + '  frame mean ' + fm.mean.toFixed(2).padStart(6) + ' ms  p95 ' + fm.p95.toFixed(2).padStart(6)
-      + '  max ' + fm.max.toFixed(2).padStart(7) + '  | cpu ' + data.cpuMs.total.toFixed(2) + ' ms (sim ' + data.cpuMs.simStep.toFixed(2) + ', copy ' + data.cpuMs.copyGrid.toFixed(2)
-      + ', grid ' + data.cpuMs.updateGrid.toFixed(2) + ', game ' + data.cpuMs.gameUpdate.toFixed(2) + ', submit ' + data.cpuMs.renderSubmit.toFixed(2) + ')'
-      + '  | ' + data.stats.width + 'x' + data.stats.height + ' scale ' + data.renderScale + ' ' + data.profile.name + '  heap ' + (data.heap ? data.heap.usedMB + 'MB' : 'n/a'),
+      + '  max ' + fm.max.toFixed(2).padStart(7)
+      + '  | ' + data.stats.width + 'x' + data.stats.height + ' scale ' + data.renderScale + ' profile ' + data.profile
+      + '  heap ' + (data.heap ? data.heap.usedMB + 'MB' : 'n/a'),
     );
   };
 
@@ -412,7 +447,6 @@ async function runWebSession({ uncapped }) {
     await cdp.send('Page.navigate', { url });
     const st = await waitReady(cdp);
     const wallMs = Date.now() - t0;
-    await evaluate(cdp, HOOK_JS);
     const hitch = await firstFrames(cdp, 12);
     return { bootMs: st.bootMs, navToReadyMs: wallMs, firstFrames: hitch };
   }
@@ -427,27 +461,11 @@ async function runWebSession({ uncapped }) {
   await settle(cdp, { minFrames: 90, minMs: settleMs });
   record('desktop-1920x1080', 'Desktop profile, 1920x1080, default diorama', await sample(cdp, sampleMs));
 
-  // Full-resolution native cost: adaptive off, renderScale 1, desktop knobs.
-  await evaluate(cdp, "(() => { const r = window.__elemental.renderer; r.setAdaptive(false); r.renderScale = 1; r._applySize(); return true; })()");
-  await sleep(1200);
-  record('desktop-1920x1080-native', 'Desktop profile, 1920x1080, adaptive off, scale 1', await sample(cdp, sampleMs));
-  // Low knobs: mobile-like shader cost at full resolution.
-  await evaluate(cdp, "(() => { const r = window.__elemental.renderer; r.quality = 0; r.shadowTaps = 1; r.bloomPasses = 1; return true; })()");
-  await sleep(1200);
-  record('desktop-1920x1080-lowknobs', 'Desktop 1920x1080, scale 1, quality 0 / 1 shadow tap / 1 bloom pass', await sample(cdp, sampleMs));
-  await evaluate(cdp, "(() => { const r = window.__elemental.renderer; r.quality = r.profile.quality; r.shadowTaps = r.profile.shadowTaps; r.bloomPasses = r.profile.bloomPasses; r.setAdaptive(true); return true; })()");
-  await sleep(1200);
-
-  // Busy scene: chemistry preset (16 reaction trays, all 96 materials in the table).
-  await evaluate(cdp, "(() => { const e = window.__elemental; e.game.applyPreset('chemistry', { intro: false, silent: true }); return e.game.presetId; })()");
+  // Busy scene: chemistry preset (16 reaction trays, all 108 materials in the table).
+  await evaluate(cdp, "(() => { const n = document.querySelector('[data-preset=\"chemistry\"]'); if (!n) return false; n.click(); return true; })()");
   await sleep(settleMs);
   record('desktop-1920x1080-chemistry', 'Desktop profile, 1920x1080, Chemistry Lab preset', await sample(cdp, sampleMs));
-
-  // Worst case: the same busy 96-material grid as the Bun benchmark.
-  const busyPlaced = await evaluate(cdp, FILL_BUSY96_JS);
-  await sleep(1500);
-  record('desktop-1920x1080-busy96', 'Desktop profile, 1920x1080, busy mixed-material grid (92% filled)', await sample(cdp, sampleMs), { busyPlaced });
-  await evaluate(cdp, "(() => { const e = window.__elemental; e.game.applyPreset('diorama', { intro: false, silent: true }); return e.game.presetId; })()");
+  await evaluate(cdp, "(() => { const n = document.querySelector('[data-preset=\"diorama\"]'); if (!n) return false; n.click(); return true; })()");
   await sleep(800);
 
   // --- forced mobile profile (touch + Android UA + mobile viewport, page reloaded) ---
@@ -456,16 +474,6 @@ async function runWebSession({ uncapped }) {
   await settle(cdp, { minFrames: 150, minMs: settleMs });
   const mobLand = await sample(cdp, sampleMs);
   record('mobile-844x390', 'Mobile profile (forced), 844x390 landscape, dpr 2', mobLand, { boot: bootMobile });
-
-  await evaluate(cdp, "(() => { const r = window.__elemental.renderer; r.setAdaptive(false); r.renderScale = 1; r._applySize(); return true; })()");
-  await sleep(1200);
-  record('mobile-844x390-native', 'Mobile profile (forced), 844x390, adaptive off, scale 1', await sample(cdp, sampleMs));
-  // A/B: same frame with CSS backdrop-filter blur disabled (HUD glass panels re-blur the canvas every frame).
-  await evaluate(cdp, "(() => { const s = document.createElement('style'); s.id = 'perf-no-backdrop'; s.textContent = '*, *::before, *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }'; document.head.appendChild(s); return true; })()");
-  await sleep(1000);
-  record('mobile-844x390-nobackdrop', 'Mobile profile (forced), 844x390, scale 1, CSS backdrop-filter disabled', await sample(cdp, sampleMs));
-  await evaluate(cdp, "(() => { document.getElementById('perf-no-backdrop')?.remove(); const r = window.__elemental.renderer; r.setAdaptive(true); return true; })()");
-  await sleep(800);
 
   await setViewport(cdp, 390, 844, { mobile: true, touch: true, dpr: 2 });
   const bootPortrait = await boot(url, { mobile: true });
@@ -478,7 +486,7 @@ async function runWebSession({ uncapped }) {
   let metrics = null;
   try { await cdp.send('Performance.enable'); metrics = (await cdp.send('Performance.getMetrics')).metrics?.filter((m) => /Heap|Nodes|Documents|Frames/.test(m.name)) ?? null; } catch { /* optional */ }
 
-  const info = await evaluate(cdp, "(() => { const e = window.__elemental; const s = e.renderer.getStats(); return { gpu: s.gpu, backend: s.backend, profile: s.profile, profileReason: s.profileReason, initError: s.initError, lost: s.lost, materials: e.materials.length, ua: navigator.userAgent, coarse: matchMedia('(pointer: coarse)').matches, maxTouch: navigator.maxTouchPoints }; })()");
+  const info = await evaluate(cdp, "(() => { const d = window.__elemental.debug(); return { gpu: d.gpu, profile: d.profile, initError: d.initError, renderW: d.renderW, renderH: d.renderH, renderScale: d.renderScale, ua: navigator.userAgent, coarse: matchMedia('(pointer: coarse)').matches, maxTouch: navigator.maxTouchPoints }; })()");
 
   cdp.close();
   killTree(chrome.proc); cleanup.chrome = null;

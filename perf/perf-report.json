@@ -1,5 +1,5 @@
 {
-  "startedAt": "2026-12-27T00:40:38.264Z",
+  "startedAt": "2026-12-27T01:59:53.101Z",
   "env": {
     "platform": "win32",
     "release": "10.0.26300",
@@ -7,13 +7,13 @@
     "cpu": "Intel(R) Core(TM) i5-14600KF",
     "cores": 20,
     "totalMemGB": 31.8,
-    "freeMemGB": 7.1
+    "freeMemGB": 4.7
   },
   "sim": {
     "wasm": {
       "path": "web/public/sim.wasm",
-      "bytes": 120336,
-      "sha256": "c33b02268257bce21a371a273b300f5bb9f641eb1b4b004ff1e1eb11dd5b35f0",
+      "bytes": 216638,
+      "sha256": "535a6d52e6ab3e1778fe9ae36818efabee12d64b6428697f11a0a1e2d1c41bfc",
       "imports": 0,
       "exports": [
         "memory",
@@ -21,6 +21,16 @@
         "blood_alloc",
         "blood_free",
         "__blood_last_trap_ptr",
+        "fx_explode",
+        "fx_frame_ptr",
+        "fx_init",
+        "fx_particles_ptr",
+        "fx_project",
+        "fx_reset",
+        "fx_stats_ptr",
+        "fx_update",
+        "scene_diorama",
+        "scene_preset",
         "sim_copy_grid",
         "sim_count",
         "sim_count_all",
@@ -44,14 +54,14 @@
       "cells": 358400
     },
     "maxMaterialIdAccepted": 107,
-    "wasmMemoryBytes": 2555904,
+    "wasmMemoryBytes": 3145728,
     "processMemoryMB": {
-      "rss": 75.4,
-      "heapUsed": 7.2,
-      "external": 6.3
+      "rss": 74.3,
+      "heapUsed": 8,
+      "external": 7.3
     },
-    "warmup": 6,
-    "runs": 60,
+    "warmup": 3,
+    "runs": 20,
     "scenarios": [
       {
         "id": "empty",
@@ -61,60 +71,39 @@
         "distinctBefore": 0,
         "nonAirAfter": 0,
         "distinctAfter": 0,
-        "tickAfter": 66,
+        "tickAfter": 23,
         "stepMs": {
-          "runs": 60,
-          "meanMs": 0.356,
-          "p50Ms": 0.316,
-          "p95Ms": 0.684,
-          "minMs": 0.3,
-          "maxMs": 0.726
+          "runs": 20,
+          "meanMs": 0.606,
+          "p50Ms": 0.512,
+          "p95Ms": 1.177,
+          "minMs": 0.505,
+          "maxMs": 1.177
         },
-        "copyGridMs": 0.202,
-        "packWordsMs": 0.271,
-        "wasmMemoryBytes": 2555904
+        "copyGridMs": 0.183,
+        "packWordsMs": 0.465,
+        "wasmMemoryBytes": 3145728
       },
       {
         "id": "diorama",
         "label": "Alchemist lab diorama",
-        "placed": 47719,
+        "placed": 45866,
         "nonAirBefore": 45866,
         "distinctBefore": 16,
         "nonAirAfter": 45866,
         "distinctAfter": 16,
-        "tickAfter": 66,
+        "tickAfter": 23,
         "stepMs": {
-          "runs": 60,
-          "meanMs": 0.553,
-          "p50Ms": 0.474,
-          "p95Ms": 0.814,
-          "minMs": 0.408,
-          "maxMs": 1.005
+          "runs": 20,
+          "meanMs": 0.886,
+          "p50Ms": 0.879,
+          "p95Ms": 0.938,
+          "minMs": 0.841,
+          "maxMs": 0.938
         },
-        "copyGridMs": 0.179,
-        "packWordsMs": 0.305,
-        "wasmMemoryBytes": 2555904
-      },
-      {
-        "id": "preset:diorama",
-        "label": "Preset — Alchemist Lab",
-        "placed": 46117,
-        "nonAirBefore": 46117,
-        "distinctBefore": 16,
-        "nonAirAfter": 46117,
-        "distinctAfter": 16,
-        "tickAfter": 66,
-        "stepMs": {
-          "runs": 60,
-          "meanMs": 0.603,
-          "p50Ms": 0.66,
-          "p95Ms": 0.82,
-          "minMs": 0.42,
-          "maxMs": 0.846
-        },
-        "copyGridMs": 0.14,
-        "packWordsMs": 0.252,
-        "wasmMemoryBytes": 2555904
+        "copyGridMs": 0.138,
+        "packWordsMs": 0.178,
+        "wasmMemoryBytes": 3145728
       },
       {
         "id": "preset:volcano",
@@ -124,18 +113,18 @@
         "distinctBefore": 16,
         "nonAirAfter": 56069,
         "distinctAfter": 17,
-        "tickAfter": 66,
+        "tickAfter": 23,
         "stepMs": {
-          "runs": 60,
-          "meanMs": 0.571,
-          "p50Ms": 0.55,
-          "p95Ms": 0.8,
-          "minMs": 0.537,
-          "maxMs": 0.918
+          "runs": 20,
+          "meanMs": 0.976,
+          "p50Ms": 0.972,
+          "p95Ms": 1.074,
+          "minMs": 0.881,
+          "maxMs": 1.074
         },
-        "copyGridMs": 0.161,
-        "packWordsMs": 0.096,
-        "wasmMemoryBytes": 2555904
+        "copyGridMs": 0.139,
+        "packWordsMs": 0.419,
+        "wasmMemoryBytes": 3145728
       },
       {
         "id": "preset:geyser",
@@ -145,18 +134,18 @@
         "distinctBefore": 16,
         "nonAirAfter": 50567,
         "distinctAfter": 17,
-        "tickAfter": 66,
+        "tickAfter": 23,
         "stepMs": {
-          "runs": 60,
-          "meanMs": 0.645,
-          "p50Ms": 0.529,
-          "p95Ms": 0.888,
-          "minMs": 0.506,
-          "maxMs": 1.034
+          "runs": 20,
+          "meanMs": 0.959,
+          "p50Ms": 0.944,
+          "p95Ms": 1.046,
+          "minMs": 0.895,
+          "maxMs": 1.046
         },
-        "copyGridMs": 0.17,
-        "packWordsMs": 0.105,
-        "wasmMemoryBytes": 2555904
+        "copyGridMs": 0.14,
+        "packWordsMs": 0.171,
+        "wasmMemoryBytes": 3145728
       },
       {
         "id": "preset:glacier",
@@ -166,18 +155,18 @@
         "distinctBefore": 16,
         "nonAirAfter": 56603,
         "distinctAfter": 17,
-        "tickAfter": 66,
+        "tickAfter": 23,
         "stepMs": {
-          "runs": 60,
-          "meanMs": 0.907,
-          "p50Ms": 0.911,
-          "p95Ms": 1.181,
-          "minMs": 0.654,
-          "maxMs": 1.269
+          "runs": 20,
+          "meanMs": 1.089,
+          "p50Ms": 1.071,
+          "p95Ms": 1.385,
+          "minMs": 0.926,
+          "maxMs": 1.385
         },
-        "copyGridMs": 0.167,
-        "packWordsMs": 0.113,
-        "wasmMemoryBytes": 2555904
+        "copyGridMs": 0.137,
+        "packWordsMs": 0.174,
+        "wasmMemoryBytes": 3145728
       },
       {
         "id": "preset:reactor",
@@ -185,20 +174,20 @@
         "placed": 50499,
         "nonAirBefore": 50499,
         "distinctBefore": 18,
-        "nonAirAfter": 50493,
-        "distinctAfter": 19,
-        "tickAfter": 66,
+        "nonAirAfter": 51114,
+        "distinctAfter": 21,
+        "tickAfter": 23,
         "stepMs": {
-          "runs": 60,
-          "meanMs": 0.607,
-          "p50Ms": 0.596,
-          "p95Ms": 0.781,
-          "minMs": 0.458,
-          "maxMs": 0.883
+          "runs": 20,
+          "meanMs": 0.92,
+          "p50Ms": 0.932,
+          "p95Ms": 1.061,
+          "minMs": 0.742,
+          "maxMs": 1.061
         },
-        "copyGridMs": 0.194,
-        "packWordsMs": 0.123,
-        "wasmMemoryBytes": 2555904
+        "copyGridMs": 0.144,
+        "packWordsMs": 0.09,
+        "wasmMemoryBytes": 3145728
       },
       {
         "id": "preset:chemistry",
@@ -206,20 +195,20 @@
         "placed": 50308,
         "nonAirBefore": 50308,
         "distinctBefore": 38,
-        "nonAirAfter": 50735,
+        "nonAirAfter": 50732,
         "distinctAfter": 49,
-        "tickAfter": 66,
+        "tickAfter": 23,
         "stepMs": {
-          "runs": 60,
-          "meanMs": 0.628,
-          "p50Ms": 0.536,
-          "p95Ms": 0.866,
-          "minMs": 0.504,
-          "maxMs": 1.401
+          "runs": 20,
+          "meanMs": 0.949,
+          "p50Ms": 0.94,
+          "p95Ms": 1.182,
+          "minMs": 0.768,
+          "maxMs": 1.182
         },
-        "copyGridMs": 0.249,
-        "packWordsMs": 0.162,
-        "wasmMemoryBytes": 2555904
+        "copyGridMs": 0.137,
+        "packWordsMs": 0.087,
+        "wasmMemoryBytes": 3145728
       },
       {
         "id": "busy96",
@@ -227,20 +216,20 @@
         "placed": 329769,
         "nonAirBefore": 329769,
         "distinctBefore": 107,
-        "nonAirAfter": 353037,
+        "nonAirAfter": 343990,
         "distinctAfter": 107,
-        "tickAfter": 66,
+        "tickAfter": 23,
         "stepMs": {
-          "runs": 60,
-          "meanMs": 10.16,
-          "p50Ms": 9.697,
-          "p95Ms": 13.059,
-          "minMs": 7.336,
-          "maxMs": 30.472
+          "runs": 20,
+          "meanMs": 11.348,
+          "p50Ms": 11.024,
+          "p95Ms": 13.036,
+          "minMs": 10.292,
+          "maxMs": 13.036
         },
-        "copyGridMs": 0.138,
-        "packWordsMs": 0.087,
-        "wasmMemoryBytes": 2555904
+        "copyGridMs": 0.143,
+        "packWordsMs": 0.092,
+        "wasmMemoryBytes": 3145728
       }
     ]
   },
@@ -253,25 +242,24 @@
         "debugPort": 9340,
         "uncapped": false
       },
-      "url": "http://127.0.0.1:4504/",
+      "url": "http://127.0.0.1:4823/",
       "info": {
         "gpu": "nvidia ampere",
-        "backend": "webgpu",
-        "profile": "mobile",
-        "profileReason": "coarse-pointer",
-        "initError": null,
-        "lost": false,
-        "materials": 108,
+        "profile": 1,
+        "initError": "",
+        "renderW": 366,
+        "renderH": 791,
+        "renderScale": 0.7,
         "ua": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
         "coarse": true,
         "maxTouch": 5
       },
       "consoleErrors": [],
       "heapCdp": {
-        "usedSize": 2520560,
-        "totalSize": 3670016,
-        "embedderHeapUsedSize": 7852192,
-        "backingStorageSize": 1063333
+        "usedSize": 1526244,
+        "totalSize": 3407872,
+        "embedderHeapUsedSize": 5261880,
+        "backingStorageSize": 483072
       },
       "metrics": [
         {
@@ -284,15 +272,15 @@
         },
         {
           "name": "Nodes",
-          "value": 1792
+          "value": 1540
         },
         {
           "name": "JSHeapUsedSize",
-          "value": 2520560
+          "value": 1526244
         },
         {
           "name": "JSHeapTotalSize",
-          "value": 3670016
+          "value": 3407872
         }
       ],
       "scenarios": [
@@ -300,32 +288,244 @@
           "id": "desktop-1440x900",
           "label": "Desktop profile, 1440x900, default diorama",
           "boot": {
-            "bootMs": 5846,
-            "navToReadyMs": 6239,
+            "bootMs": null,
+            "navToReadyMs": 668,
             "firstFrames": {
               "intervals": [
-                211.2,
-                125.6,
-                17.2,
-                17.6,
-                18.1,
+                3115.3,
+                350.1,
+                94.5,
+                17.7,
+                17.5,
+                17.5,
                 17.5,
                 17.6,
-                17.7,
-                17.9,
-                18.1,
                 18,
-                17.5
+                18,
+                17.5,
+                17.1
               ],
-              "maxMs": 211.2,
-              "totalMs": 514
+              "maxMs": 3115.3,
+              "totalMs": 3718.3
             }
           },
-          "frames": 342,
-          "durationMs": 6002.8,
-          "fps": 57,
+          "frames": 171,
+          "durationMs": 3009,
+          "fps": 56.8,
           "frameMs": {
-            "mean": 17.54,
+            "mean": 17.58,
+            "p50": 17.6,
+            "p95": 18.1,
+            "p99": 18.5,
+            "max": 18.6
+          },
+          "long25": 0,
+          "long50": 0,
+          "stats": {
+            "width": 1440,
+            "height": 900,
+            "gpu": "nvidia ampere",
+            "profile": 0,
+            "renderScale": 1,
+            "fxParticles": 44,
+            "tick": 332,
+            "bootMs": 12
+          },
+          "appFps": 56,
+          "appFrameMs": 2.1,
+          "heap": {
+            "usedMB": 1.97,
+            "totalMB": 3.46
+          },
+          "tick": 332,
+          "viewport": {
+            "innerW": 1440,
+            "innerH": 900,
+            "dpr": 1,
+            "canvasW": 1440,
+            "canvasH": 900
+          },
+          "profile": 0,
+          "renderScale": 1
+        },
+        {
+          "id": "desktop-1920x1080",
+          "label": "Desktop profile, 1920x1080, default diorama",
+          "frames": 171,
+          "durationMs": 3002.9,
+          "fps": 56.9,
+          "frameMs": {
+            "mean": 17.55,
+            "p50": 17.6,
+            "p95": 18.2,
+            "p99": 18.6,
+            "max": 18.7
+          },
+          "long25": 0,
+          "long50": 0,
+          "stats": {
+            "width": 1920,
+            "height": 1080,
+            "gpu": "nvidia ampere",
+            "profile": 0,
+            "renderScale": 1,
+            "fxParticles": 40,
+            "tick": 633,
+            "bootMs": 12
+          },
+          "appFps": 56,
+          "appFrameMs": 2.4,
+          "heap": {
+            "usedMB": 1.62,
+            "totalMB": 3.03
+          },
+          "tick": 633,
+          "viewport": {
+            "innerW": 1920,
+            "innerH": 1080,
+            "dpr": 1,
+            "canvasW": 1920,
+            "canvasH": 1080
+          },
+          "profile": 0,
+          "renderScale": 1
+        },
+        {
+          "id": "desktop-1920x1080-chemistry",
+          "label": "Desktop profile, 1920x1080, Chemistry Lab preset",
+          "frames": 171,
+          "durationMs": 3009.3,
+          "fps": 56.8,
+          "frameMs": {
+            "mean": 17.58,
+            "p50": 17.6,
+            "p95": 18.1,
+            "p99": 18.5,
+            "max": 18.6
+          },
+          "long25": 0,
+          "long50": 0,
+          "stats": {
+            "width": 1920,
+            "height": 1080,
+            "gpu": "nvidia ampere",
+            "profile": 0,
+            "renderScale": 1,
+            "fxParticles": 56,
+            "tick": 288,
+            "bootMs": 12
+          },
+          "appFps": 57,
+          "appFrameMs": 2.2,
+          "heap": {
+            "usedMB": 1.11,
+            "totalMB": 2.28
+          },
+          "tick": 288,
+          "viewport": {
+            "innerW": 1920,
+            "innerH": 1080,
+            "dpr": 1,
+            "canvasW": 1920,
+            "canvasH": 1080
+          },
+          "profile": 0,
+          "renderScale": 1
+        },
+        {
+          "id": "mobile-844x390",
+          "label": "Mobile profile (forced), 844x390 landscape, dpr 2",
+          "boot": {
+            "bootMs": null,
+            "navToReadyMs": 340,
+            "firstFrames": {
+              "intervals": [
+                -0.1,
+                17.5,
+                17.2,
+                17.6,
+                17.2,
+                18.1,
+                17.4,
+                17.8,
+                18.1,
+                18,
+                17.8,
+                17.2
+              ],
+              "maxMs": 18.1,
+              "totalMs": 193.8
+            }
+          },
+          "frames": 170,
+          "durationMs": 3018.3,
+          "fps": 56.3,
+          "frameMs": {
+            "mean": 17.74,
+            "p50": 17.7,
+            "p95": 18.2,
+            "p99": 19,
+            "max": 33.3
+          },
+          "long25": 1,
+          "long50": 0,
+          "stats": {
+            "width": 844,
+            "height": 390,
+            "gpu": "nvidia ampere",
+            "profile": 1,
+            "renderScale": 0.8,
+            "fxParticles": 17,
+            "tick": 339,
+            "bootMs": 6
+          },
+          "appFps": 56,
+          "appFrameMs": 2.2,
+          "heap": {
+            "usedMB": 1.91,
+            "totalMB": 3.21
+          },
+          "tick": 339,
+          "viewport": {
+            "innerW": 844,
+            "innerH": 390,
+            "dpr": 2,
+            "canvasW": 844,
+            "canvasH": 390
+          },
+          "profile": 1,
+          "renderScale": 0.8
+        },
+        {
+          "id": "mobile-390x844",
+          "label": "Mobile profile (forced), 390x844 portrait, dpr 2",
+          "boot": {
+            "bootMs": null,
+            "navToReadyMs": 341,
+            "firstFrames": {
+              "intervals": [
+                1.8,
+                18.2,
+                17.1,
+                17.6,
+                17.2,
+                18.2,
+                17.2,
+                18.1,
+                17.1,
+                17.3,
+                17.2,
+                17.7
+              ],
+              "maxMs": 18.2,
+              "totalMs": 194.7
+            }
+          },
+          "frames": 171,
+          "durationMs": 3013.5,
+          "fps": 56.7,
+          "frameMs": {
+            "mean": 17.61,
             "p50": 17.6,
             "p95": 18.2,
             "p99": 18.6,
@@ -333,1704 +533,36 @@
           },
           "long25": 0,
           "long50": 0,
-          "cpuMs": {
-            "simStep": 0.933,
-            "copyGrid": 0.22,
-            "updateGrid": 0.313,
-            "gameUpdate": 0.048,
-            "renderSubmit": 0.159,
-            "total": 1.673
-          },
           "stats": {
-            "fps": 56.730641679700256,
-            "frameMs": 17.627158276227057,
+            "width": 366,
+            "height": 791,
             "gpu": "nvidia ampere",
-            "backend": "webgpu",
-            "width": 1440,
-            "height": 900,
-            "cssWidth": 1440,
-            "cssHeight": 900,
-            "dpr": 1,
-            "renderScale": 1,
-            "materialCount": 108,
-            "profile": "desktop",
-            "profileReason": "desktop",
-            "quality": 1,
-            "maxDpr": 2,
-            "shadowTaps": 2,
-            "bloomPasses": 1,
-            "frames": 542,
-            "lost": false,
-            "lostReason": "",
-            "initError": null
+            "profile": 1,
+            "renderScale": 0.7,
+            "fxParticles": 17,
+            "tick": 333,
+            "bootMs": 5
           },
-          "appFps": 56.8,
-          "appFrameMs": 2.69,
+          "appFps": 56,
+          "appFrameMs": 2.2,
           "heap": {
-            "usedMB": 4.03,
-            "totalMB": 5.64
+            "usedMB": 1.9,
+            "totalMB": 3.71
           },
-          "tick": 574,
-          "particles": 45866,
-          "viewport": {
-            "innerW": 1440,
-            "innerH": 900,
-            "dpr": 1,
-            "canvasW": 1440,
-            "canvasH": 900
-          },
-          "profile": {
-            "name": "desktop",
-            "maxDpr": 2,
-            "initialScale": 1,
-            "minScale": 0.55,
-            "quality": 1,
-            "shadowTaps": 2,
-            "bloomPasses": 1,
-            "reason": "desktop"
-          },
-          "quality": 1,
-          "shadowTaps": 2,
-          "bloomPasses": 1,
-          "renderScale": 1,
-          "adaptive": true
-        },
-        {
-          "id": "desktop-1920x1080",
-          "label": "Desktop profile, 1920x1080, default diorama",
-          "frames": 334,
-          "durationMs": 6013.2,
-          "fps": 55.5,
-          "frameMs": {
-            "mean": 18,
-            "p50": 17.7,
-            "p95": 18.3,
-            "p99": 18.6,
-            "max": 71.3
-          },
-          "long25": 3,
-          "long50": 2,
-          "cpuMs": {
-            "simStep": 0.957,
-            "copyGrid": 0.208,
-            "updateGrid": 0.341,
-            "gameUpdate": 0.03,
-            "renderSubmit": 0.189,
-            "total": 1.725
-          },
-          "stats": {
-            "fps": 57.09326298795112,
-            "frameMs": 17.51520140320301,
-            "gpu": "nvidia ampere",
-            "backend": "webgpu",
-            "width": 1920,
-            "height": 1080,
-            "cssWidth": 1920,
-            "cssHeight": 1080,
-            "dpr": 1,
-            "renderScale": 1,
-            "materialCount": 108,
-            "profile": "desktop",
-            "profileReason": "desktop",
-            "quality": 1,
-            "maxDpr": 2,
-            "shadowTaps": 2,
-            "bloomPasses": 1,
-            "frames": 1062,
-            "lost": false,
-            "lostReason": "",
-            "initError": null
-          },
-          "appFps": 56.6,
-          "appFrameMs": 2.73,
-          "heap": {
-            "usedMB": 4.22,
-            "totalMB": 5.89
-          },
-          "tick": 1126,
-          "particles": 45866,
-          "viewport": {
-            "innerW": 1920,
-            "innerH": 1080,
-            "dpr": 1,
-            "canvasW": 1920,
-            "canvasH": 1080
-          },
-          "profile": {
-            "name": "desktop",
-            "maxDpr": 2,
-            "initialScale": 1,
-            "minScale": 0.55,
-            "quality": 1,
-            "shadowTaps": 2,
-            "bloomPasses": 1,
-            "reason": "desktop"
-          },
-          "quality": 1,
-          "shadowTaps": 2,
-          "bloomPasses": 1,
-          "renderScale": 1,
-          "adaptive": true
-        },
-        {
-          "id": "desktop-1920x1080-native",
-          "label": "Desktop profile, 1920x1080, adaptive off, scale 1",
-          "frames": 340,
-          "durationMs": 6016.4,
-          "fps": 56.5,
-          "frameMs": {
-            "mean": 17.68,
-            "p50": 17.6,
-            "p95": 18.2,
-            "p99": 18.6,
-            "max": 19
-          },
-          "long25": 0,
-          "long50": 0,
-          "cpuMs": {
-            "simStep": 0.926,
-            "copyGrid": 0.204,
-            "updateGrid": 0.344,
-            "gameUpdate": 0.034,
-            "renderSubmit": 0.156,
-            "total": 1.664
-          },
-          "stats": {
-            "fps": 56.12451725418091,
-            "frameMs": 17.81752519083817,
-            "gpu": "nvidia ampere",
-            "backend": "webgpu",
-            "width": 1920,
-            "height": 1080,
-            "cssWidth": 1920,
-            "cssHeight": 1080,
-            "dpr": 1,
-            "renderScale": 1,
-            "materialCount": 108,
-            "profile": "desktop",
-            "profileReason": "desktop",
-            "quality": 1,
-            "maxDpr": 2,
-            "shadowTaps": 2,
-            "bloomPasses": 1,
-            "frames": 1470,
-            "lost": false,
-            "lostReason": "",
-            "initError": null
-          },
-          "appFps": 56.7,
-          "appFrameMs": 3.21,
-          "heap": {
-            "usedMB": 3.22,
-            "totalMB": 3.63
-          },
-          "tick": 1559,
-          "particles": 45866,
-          "viewport": {
-            "innerW": 1920,
-            "innerH": 1080,
-            "dpr": 1,
-            "canvasW": 1920,
-            "canvasH": 1080
-          },
-          "profile": {
-            "name": "desktop",
-            "maxDpr": 2,
-            "initialScale": 1,
-            "minScale": 0.55,
-            "quality": 1,
-            "shadowTaps": 2,
-            "bloomPasses": 1,
-            "reason": "desktop"
-          },
-          "quality": 1,
-          "shadowTaps": 2,
-          "bloomPasses": 1,
-          "renderScale": 1,
-          "adaptive": false
-        },
-        {
-          "id": "desktop-1920x1080-lowknobs",
-          "label": "Desktop 1920x1080, scale 1, quality 0 / 1 shadow tap / 1 bloom pass",
-          "frames": 333,
-          "durationMs": 6004.8,
-          "fps": 55.5,
-          "frameMs": {
-            "mean": 18.02,
-            "p50": 17.6,
-            "p95": 18.5,
-            "p99": 18.6,
-            "max": 124.6
-          },
-          "long25": 1,
-          "long50": 1,
-          "cpuMs": {
-            "simStep": 0.975,
-            "copyGrid": 0.214,
-            "updateGrid": 0.34,
-            "gameUpdate": 0.036,
-            "renderSubmit": 0.177,
-            "total": 1.743
-          },
-          "stats": {
-            "fps": 45.031899233849565,
-            "frameMs": 22.20648067288977,
-            "gpu": "nvidia ampere",
-            "backend": "webgpu",
-            "width": 1920,
-            "height": 1080,
-            "cssWidth": 1920,
-            "cssHeight": 1080,
-            "dpr": 1,
-            "renderScale": 1,
-            "materialCount": 108,
-            "profile": "desktop",
-            "profileReason": "desktop",
-            "quality": 0,
-            "maxDpr": 2,
-            "shadowTaps": 1,
-            "bloomPasses": 1,
-            "frames": 1871,
-            "lost": false,
-            "lostReason": "",
-            "initError": null
-          },
-          "appFps": 39.4,
-          "appFrameMs": 3.57,
-          "heap": {
-            "usedMB": 3.08,
-            "totalMB": 3.63
-          },
-          "tick": 1985,
-          "particles": 45866,
-          "viewport": {
-            "innerW": 1920,
-            "innerH": 1080,
-            "dpr": 1,
-            "canvasW": 1920,
-            "canvasH": 1080
-          },
-          "profile": {
-            "name": "desktop",
-            "maxDpr": 2,
-            "initialScale": 1,
-            "minScale": 0.55,
-            "quality": 1,
-            "shadowTaps": 2,
-            "bloomPasses": 1,
-            "reason": "desktop"
-          },
-          "quality": 0,
-          "shadowTaps": 1,
-          "bloomPasses": 1,
-          "renderScale": 1,
-          "adaptive": false
-        },
-        {
-          "id": "desktop-1920x1080-chemistry",
-          "label": "Desktop profile, 1920x1080, Chemistry Lab preset",
-          "frames": 340,
-          "durationMs": 6021.3,
-          "fps": 56.5,
-          "frameMs": {
-            "mean": 17.7,
-            "p50": 17.7,
-            "p95": 18.3,
-            "p99": 18.6,
-            "max": 22.2
-          },
-          "long25": 0,
-          "long50": 0,
-          "cpuMs": {
-            "simStep": 1.271,
-            "copyGrid": 0.238,
-            "updateGrid": 0.371,
-            "gameUpdate": 0.04,
-            "renderSubmit": 0.166,
-            "total": 2.085
-          },
-          "stats": {
-            "fps": 56.30209275238801,
-            "frameMs": 17.76132912852668,
-            "gpu": "nvidia ampere",
-            "backend": "webgpu",
-            "width": 1920,
-            "height": 1080,
-            "cssWidth": 1920,
-            "cssHeight": 1080,
-            "dpr": 1,
-            "renderScale": 1,
-            "materialCount": 108,
-            "profile": "desktop",
-            "profileReason": "desktop",
-            "quality": 1,
-            "maxDpr": 2,
-            "shadowTaps": 2,
-            "bloomPasses": 1,
-            "frames": 2460,
-            "lost": false,
-            "lostReason": "",
-            "initError": null
-          },
-          "appFps": 56.5,
-          "appFrameMs": 3.43,
-          "heap": {
-            "usedMB": 3.75,
-            "totalMB": 4.38
-          },
-          "tick": 553,
-          "particles": 50736,
-          "viewport": {
-            "innerW": 1920,
-            "innerH": 1080,
-            "dpr": 1,
-            "canvasW": 1920,
-            "canvasH": 1080
-          },
-          "profile": {
-            "name": "desktop",
-            "maxDpr": 2,
-            "initialScale": 1,
-            "minScale": 0.55,
-            "quality": 1,
-            "shadowTaps": 2,
-            "bloomPasses": 1,
-            "reason": "desktop"
-          },
-          "quality": 1,
-          "shadowTaps": 2,
-          "bloomPasses": 1,
-          "renderScale": 1,
-          "adaptive": true
-        },
-        {
-          "id": "desktop-1920x1080-busy96",
-          "label": "Desktop profile, 1920x1080, busy mixed-material grid (92% filled)",
-          "busyPlaced": {
-            "placed": 323873,
-            "maxMat": 0
-          },
-          "frames": 341,
-          "durationMs": 6003.1,
-          "fps": 56.8,
-          "frameMs": {
-            "mean": 17.6,
-            "p50": 17.6,
-            "p95": 18.3,
-            "p99": 18.6,
-            "max": 18.9
-          },
-          "long25": 0,
-          "long50": 0,
-          "cpuMs": {
-            "simStep": 0.945,
-            "copyGrid": 0.206,
-            "updateGrid": 0.31,
-            "gameUpdate": 0.03,
-            "renderSubmit": 0.139,
-            "total": 1.63
-          },
-          "stats": {
-            "fps": 57.14649145324714,
-            "frameMs": 17.498887063226324,
-            "gpu": "nvidia ampere",
-            "backend": "webgpu",
-            "width": 1920,
-            "height": 1080,
-            "cssWidth": 1920,
-            "cssHeight": 1080,
-            "dpr": 1,
-            "renderScale": 1,
-            "materialCount": 108,
-            "profile": "desktop",
-            "profileReason": "desktop",
-            "quality": 1,
-            "maxDpr": 2,
-            "shadowTaps": 2,
-            "bloomPasses": 1,
-            "frames": 2889,
-            "lost": false,
-            "lostReason": "",
-            "initError": null
-          },
-          "appFps": 56.3,
-          "appFrameMs": 2.22,
-          "heap": {
-            "usedMB": 3.98,
-            "totalMB": 4.63
-          },
-          "tick": 1007,
-          "particles": 10026,
-          "viewport": {
-            "innerW": 1920,
-            "innerH": 1080,
-            "dpr": 1,
-            "canvasW": 1920,
-            "canvasH": 1080
-          },
-          "profile": {
-            "name": "desktop",
-            "maxDpr": 2,
-            "initialScale": 1,
-            "minScale": 0.55,
-            "quality": 1,
-            "shadowTaps": 2,
-            "bloomPasses": 1,
-            "reason": "desktop"
-          },
-          "quality": 1,
-          "shadowTaps": 2,
-          "bloomPasses": 1,
-          "renderScale": 1,
-          "adaptive": true
-        },
-        {
-          "id": "mobile-844x390",
-          "label": "Mobile profile (forced), 844x390 landscape, dpr 2",
-          "boot": {
-            "bootMs": 223,
-            "navToReadyMs": 376,
-            "firstFrames": {
-              "intervals": [
-                6.9,
-                18,
-                18,
-                18,
-                17.5,
-                17.8,
-                17.2,
-                18.1,
-                18,
-                17.6,
-                17.1,
-                17.2
-              ],
-              "maxMs": 18.1,
-              "totalMs": 201.4
-            }
-          },
-          "frames": 342,
-          "durationMs": 6007,
-          "fps": 56.9,
-          "frameMs": {
-            "mean": 17.56,
-            "p50": 17.6,
-            "p95": 18.2,
-            "p99": 18.6,
-            "max": 18.8
-          },
-          "long25": 0,
-          "long50": 0,
-          "cpuMs": {
-            "simStep": 1.005,
-            "copyGrid": 0.221,
-            "updateGrid": 0.324,
-            "gameUpdate": 0.031,
-            "renderSubmit": 0.19,
-            "total": 1.771
-          },
-          "stats": {
-            "fps": 56.66054137945197,
-            "frameMs": 17.64896655863319,
-            "gpu": "nvidia ampere",
-            "backend": "webgpu",
-            "width": 1055,
-            "height": 488,
-            "cssWidth": 844,
-            "cssHeight": 390,
-            "dpr": 1.25,
-            "renderScale": 1,
-            "materialCount": 108,
-            "profile": "mobile",
-            "profileReason": "coarse-pointer",
-            "quality": 0,
-            "maxDpr": 1.25,
-            "shadowTaps": 1,
-            "bloomPasses": 1,
-            "frames": 901,
-            "lost": false,
-            "lostReason": "",
-            "initError": null
-          },
-          "appFps": 56.4,
-          "appFrameMs": 2.49,
-          "heap": {
-            "usedMB": 3.62,
-            "totalMB": 4.51
-          },
-          "tick": 952,
-          "particles": 45866,
-          "viewport": {
-            "innerW": 844,
-            "innerH": 390,
-            "dpr": 2,
-            "canvasW": 1055,
-            "canvasH": 488
-          },
-          "profile": {
-            "name": "mobile",
-            "maxDpr": 1.25,
-            "initialScale": 0.5,
-            "minScale": 0.35,
-            "quality": 0,
-            "shadowTaps": 1,
-            "bloomPasses": 1,
-            "reason": "coarse-pointer"
-          },
-          "quality": 0,
-          "shadowTaps": 1,
-          "bloomPasses": 1,
-          "renderScale": 1,
-          "adaptive": true
-        },
-        {
-          "id": "mobile-844x390-native",
-          "label": "Mobile profile (forced), 844x390, adaptive off, scale 1",
-          "frames": 340,
-          "durationMs": 6006.4,
-          "fps": 56.6,
-          "frameMs": {
-            "mean": 17.66,
-            "p50": 17.7,
-            "p95": 18.4,
-            "p99": 18.6,
-            "max": 18.8
-          },
-          "long25": 0,
-          "long50": 0,
-          "cpuMs": {
-            "simStep": 1.012,
-            "copyGrid": 0.226,
-            "updateGrid": 0.322,
-            "gameUpdate": 0.033,
-            "renderSubmit": 0.15,
-            "total": 1.744
-          },
-          "stats": {
-            "fps": 56.267231925635734,
-            "frameMs": 17.772333306206114,
-            "gpu": "nvidia ampere",
-            "backend": "webgpu",
-            "width": 1055,
-            "height": 488,
-            "cssWidth": 844,
-            "cssHeight": 390,
-            "dpr": 1.25,
-            "renderScale": 1,
-            "materialCount": 108,
-            "profile": "mobile",
-            "profileReason": "coarse-pointer",
-            "quality": 0,
-            "maxDpr": 1.25,
-            "shadowTaps": 1,
-            "bloomPasses": 1,
-            "frames": 1308,
-            "lost": false,
-            "lostReason": "",
-            "initError": null
-          },
-          "appFps": 56.2,
-          "appFrameMs": 2.87,
-          "heap": {
-            "usedMB": 3,
-            "totalMB": 4.26
-          },
-          "tick": 1384,
-          "particles": 45866,
-          "viewport": {
-            "innerW": 844,
-            "innerH": 390,
-            "dpr": 2,
-            "canvasW": 1055,
-            "canvasH": 488
-          },
-          "profile": {
-            "name": "mobile",
-            "maxDpr": 1.25,
-            "initialScale": 0.5,
-            "minScale": 0.35,
-            "quality": 0,
-            "shadowTaps": 1,
-            "bloomPasses": 1,
-            "reason": "coarse-pointer"
-          },
-          "quality": 0,
-          "shadowTaps": 1,
-          "bloomPasses": 1,
-          "renderScale": 1,
-          "adaptive": false
-        },
-        {
-          "id": "mobile-844x390-nobackdrop",
-          "label": "Mobile profile (forced), 844x390, scale 1, CSS backdrop-filter disabled",
-          "frames": 342,
-          "durationMs": 6016.3,
-          "fps": 56.8,
-          "frameMs": {
-            "mean": 17.58,
-            "p50": 17.6,
-            "p95": 18.2,
-            "p99": 18.6,
-            "max": 18.9
-          },
-          "long25": 0,
-          "long50": 0,
-          "cpuMs": {
-            "simStep": 0.898,
-            "copyGrid": 0.194,
-            "updateGrid": 0.287,
-            "gameUpdate": 0.031,
-            "renderSubmit": 0.138,
-            "total": 1.547
-          },
-          "stats": {
-            "fps": 56.76789162098413,
-            "frameMs": 17.615591691806856,
-            "gpu": "nvidia ampere",
-            "backend": "webgpu",
-            "width": 1055,
-            "height": 488,
-            "cssWidth": 844,
-            "cssHeight": 390,
-            "dpr": 1.25,
-            "renderScale": 1,
-            "materialCount": 108,
-            "profile": "mobile",
-            "profileReason": "coarse-pointer",
-            "quality": 0,
-            "maxDpr": 1.25,
-            "shadowTaps": 1,
-            "bloomPasses": 1,
-            "frames": 1706,
-            "lost": false,
-            "lostReason": "",
-            "initError": null
-          },
-          "appFps": 56.6,
-          "appFrameMs": 2.46,
-          "heap": {
-            "usedMB": 2.86,
-            "totalMB": 3.76
-          },
-          "tick": 1805,
-          "particles": 45866,
-          "viewport": {
-            "innerW": 844,
-            "innerH": 390,
-            "dpr": 2,
-            "canvasW": 1055,
-            "canvasH": 488
-          },
-          "profile": {
-            "name": "mobile",
-            "maxDpr": 1.25,
-            "initialScale": 0.5,
-            "minScale": 0.35,
-            "quality": 0,
-            "shadowTaps": 1,
-            "bloomPasses": 1,
-            "reason": "coarse-pointer"
-          },
-          "quality": 0,
-          "shadowTaps": 1,
-          "bloomPasses": 1,
-          "renderScale": 1,
-          "adaptive": false
-        },
-        {
-          "id": "mobile-390x844",
-          "label": "Mobile profile (forced), 390x844 portrait, dpr 2",
-          "boot": {
-            "bootMs": 144,
-            "navToReadyMs": 353,
-            "firstFrames": {
-              "intervals": [
-                8.1,
-                17.7,
-                17.6,
-                17.8,
-                17.7,
-                17.1,
-                17.9,
-                17.6,
-                18.2,
-                17.9,
-                17.3,
-                17.2
-              ],
-              "maxMs": 18.2,
-              "totalMs": 202.1
-            }
-          },
-          "frames": 339,
-          "durationMs": 6012.2,
-          "fps": 56.4,
-          "frameMs": {
-            "mean": 17.73,
-            "p50": 17.7,
-            "p95": 18.3,
-            "p99": 18.6,
-            "max": 27.8
-          },
-          "long25": 1,
-          "long50": 0,
-          "cpuMs": {
-            "simStep": 0.939,
-            "copyGrid": 0.232,
-            "updateGrid": 0.32,
-            "gameUpdate": 0.035,
-            "renderSubmit": 0.183,
-            "total": 1.709
-          },
-          "stats": {
-            "fps": 56.64740104503288,
-            "frameMs": 17.653060538559075,
-            "gpu": "nvidia ampere",
-            "backend": "webgpu",
-            "width": 488,
-            "height": 1055,
-            "cssWidth": 390,
-            "cssHeight": 844,
-            "dpr": 1.25,
-            "renderScale": 1,
-            "materialCount": 108,
-            "profile": "mobile",
-            "profileReason": "coarse-pointer",
-            "quality": 0,
-            "maxDpr": 1.25,
-            "shadowTaps": 1,
-            "bloomPasses": 1,
-            "frames": 902,
-            "lost": false,
-            "lostReason": "",
-            "initError": null
-          },
-          "appFps": 56.2,
-          "appFrameMs": 2.69,
-          "heap": {
-            "usedMB": 3.39,
-            "totalMB": 4.51
-          },
-          "tick": 956,
-          "particles": 45866,
+          "tick": 333,
           "viewport": {
             "innerW": 390,
             "innerH": 844,
             "dpr": 2,
-            "canvasW": 488,
-            "canvasH": 1055
+            "canvasW": 366,
+            "canvasH": 791
           },
-          "profile": {
-            "name": "mobile",
-            "maxDpr": 1.25,
-            "initialScale": 0.5,
-            "minScale": 0.35,
-            "quality": 0,
-            "shadowTaps": 1,
-            "bloomPasses": 1,
-            "reason": "coarse-pointer"
-          },
-          "quality": 0,
-          "shadowTaps": 1,
-          "bloomPasses": 1,
-          "renderScale": 1,
-          "adaptive": true
+          "profile": 1,
+          "renderScale": 0.7
         }
       ]
     },
-    "uncapped": {
-      "mode": "uncapped",
-      "browser": {
-        "exe": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-        "version": "Chrome/158.0.8127.108",
-        "debugPort": 9340,
-        "uncapped": true
-      },
-      "url": "http://127.0.0.1:4677/",
-      "info": {
-        "gpu": "nvidia ampere",
-        "backend": "webgpu",
-        "profile": "mobile",
-        "profileReason": "coarse-pointer",
-        "initError": null,
-        "lost": false,
-        "materials": 108,
-        "ua": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
-        "coarse": true,
-        "maxTouch": 5
-      },
-      "consoleErrors": [],
-      "heapCdp": {
-        "usedSize": 2096540,
-        "totalSize": 2883584,
-        "embedderHeapUsedSize": 3523248,
-        "backingStorageSize": 1063345
-      },
-      "metrics": [
-        {
-          "name": "Documents",
-          "value": 1
-        },
-        {
-          "name": "Frames",
-          "value": 1
-        },
-        {
-          "name": "Nodes",
-          "value": 1418
-        },
-        {
-          "name": "JSHeapUsedSize",
-          "value": 2100380
-        },
-        {
-          "name": "JSHeapTotalSize",
-          "value": 2883584
-        }
-      ],
-      "scenarios": [
-        {
-          "id": "desktop-1440x900",
-          "label": "Desktop profile, 1440x900, default diorama",
-          "boot": {
-            "bootMs": 5107,
-            "navToReadyMs": 5420,
-            "firstFrames": {
-              "intervals": [
-                -2.7,
-                3.5,
-                2.9,
-                3,
-                2.8,
-                2.3,
-                2,
-                2.2,
-                2,
-                1.8,
-                1.7,
-                2.9
-              ],
-              "maxMs": 3.5,
-              "totalMs": 24.4
-            }
-          },
-          "frames": 488,
-          "durationMs": 6027.1,
-          "fps": 81,
-          "frameMs": {
-            "mean": 12.31,
-            "p50": 12.1,
-            "p95": 16.9,
-            "p99": 30.3,
-            "max": 35.5
-          },
-          "long25": 7,
-          "long50": 0,
-          "cpuMs": {
-            "simStep": 0.551,
-            "copyGrid": 0.174,
-            "updateGrid": 1.832,
-            "gameUpdate": 0.021,
-            "renderSubmit": 0.122,
-            "total": 2.699
-          },
-          "stats": {
-            "fps": 69.63170036774135,
-            "frameMs": 14.361275033049106,
-            "gpu": "nvidia ampere",
-            "backend": "webgpu",
-            "width": 1440,
-            "height": 900,
-            "cssWidth": 1440,
-            "cssHeight": 900,
-            "dpr": 1,
-            "renderScale": 1,
-            "materialCount": 108,
-            "profile": "desktop",
-            "profileReason": "desktop",
-            "quality": 1,
-            "maxDpr": 2,
-            "shadowTaps": 2,
-            "bloomPasses": 1,
-            "frames": 765,
-            "lost": false,
-            "lostReason": "",
-            "initError": null
-          },
-          "appFps": 51.9,
-          "appFrameMs": 14.26,
-          "heap": {
-            "usedMB": 4.09,
-            "totalMB": 5.64
-          },
-          "tick": 530,
-          "particles": 45866,
-          "viewport": {
-            "innerW": 1440,
-            "innerH": 900,
-            "dpr": 1,
-            "canvasW": 1440,
-            "canvasH": 900
-          },
-          "profile": {
-            "name": "desktop",
-            "maxDpr": 2,
-            "initialScale": 1,
-            "minScale": 0.55,
-            "quality": 1,
-            "shadowTaps": 2,
-            "bloomPasses": 1,
-            "reason": "desktop"
-          },
-          "quality": 1,
-          "shadowTaps": 2,
-          "bloomPasses": 1,
-          "renderScale": 1,
-          "adaptive": true
-        },
-        {
-          "id": "desktop-1920x1080",
-          "label": "Desktop profile, 1920x1080, default diorama",
-          "frames": 430,
-          "durationMs": 6030.2,
-          "fps": 71.3,
-          "frameMs": {
-            "mean": 13.97,
-            "p50": 14,
-            "p95": 16.4,
-            "p99": 17.5,
-            "max": 30.7
-          },
-          "long25": 4,
-          "long50": 0,
-          "cpuMs": {
-            "simStep": 0.695,
-            "copyGrid": 0.189,
-            "updateGrid": 1.198,
-            "gameUpdate": 0.022,
-            "renderSubmit": 0.136,
-            "total": 2.24
-          },
-          "stats": {
-            "fps": 72.75994975218335,
-            "frameMs": 13.743824774562773,
-            "gpu": "nvidia ampere",
-            "backend": "webgpu",
-            "width": 1920,
-            "height": 1080,
-            "cssWidth": 1920,
-            "cssHeight": 1080,
-            "dpr": 1,
-            "renderScale": 1,
-            "materialCount": 108,
-            "profile": "desktop",
-            "profileReason": "desktop",
-            "quality": 1,
-            "maxDpr": 2,
-            "shadowTaps": 2,
-            "bloomPasses": 1,
-            "frames": 1442,
-            "lost": false,
-            "lostReason": "",
-            "initError": null
-          },
-          "appFps": 71.1,
-          "appFrameMs": 13.32,
-          "heap": {
-            "usedMB": 3.83,
-            "totalMB": 5.39
-          },
-          "tick": 1093,
-          "particles": 45866,
-          "viewport": {
-            "innerW": 1920,
-            "innerH": 1080,
-            "dpr": 1,
-            "canvasW": 1920,
-            "canvasH": 1080
-          },
-          "profile": {
-            "name": "desktop",
-            "maxDpr": 2,
-            "initialScale": 1,
-            "minScale": 0.55,
-            "quality": 1,
-            "shadowTaps": 2,
-            "bloomPasses": 1,
-            "reason": "desktop"
-          },
-          "quality": 1,
-          "shadowTaps": 2,
-          "bloomPasses": 1,
-          "renderScale": 1,
-          "adaptive": true
-        },
-        {
-          "id": "desktop-1920x1080-native",
-          "label": "Desktop profile, 1920x1080, adaptive off, scale 1",
-          "frames": 393,
-          "durationMs": 6029.4,
-          "fps": 65.2,
-          "frameMs": {
-            "mean": 15.27,
-            "p50": 14.5,
-            "p95": 31.6,
-            "p99": 35.1,
-            "max": 35.8
-          },
-          "long25": 72,
-          "long50": 0,
-          "cpuMs": {
-            "simStep": 0.66,
-            "copyGrid": 0.183,
-            "updateGrid": 2.409,
-            "gameUpdate": 0.019,
-            "renderSubmit": 0.124,
-            "total": 3.395
-          },
-          "stats": {
-            "fps": 65.35567876760867,
-            "frameMs": 15.300889208966737,
-            "gpu": "nvidia ampere",
-            "backend": "webgpu",
-            "width": 1920,
-            "height": 1080,
-            "cssWidth": 1920,
-            "cssHeight": 1080,
-            "dpr": 1,
-            "renderScale": 1,
-            "materialCount": 108,
-            "profile": "desktop",
-            "profileReason": "desktop",
-            "quality": 1,
-            "maxDpr": 2,
-            "shadowTaps": 2,
-            "bloomPasses": 1,
-            "frames": 1921,
-            "lost": false,
-            "lostReason": "",
-            "initError": null
-          },
-          "appFps": 65.5,
-          "appFrameMs": 14.77,
-          "heap": {
-            "usedMB": 2.84,
-            "totalMB": 4.88
-          },
-          "tick": 1507,
-          "particles": 45866,
-          "viewport": {
-            "innerW": 1920,
-            "innerH": 1080,
-            "dpr": 1,
-            "canvasW": 1920,
-            "canvasH": 1080
-          },
-          "profile": {
-            "name": "desktop",
-            "maxDpr": 2,
-            "initialScale": 1,
-            "minScale": 0.55,
-            "quality": 1,
-            "shadowTaps": 2,
-            "bloomPasses": 1,
-            "reason": "desktop"
-          },
-          "quality": 1,
-          "shadowTaps": 2,
-          "bloomPasses": 1,
-          "renderScale": 1,
-          "adaptive": false
-        },
-        {
-          "id": "desktop-1920x1080-lowknobs",
-          "label": "Desktop 1920x1080, scale 1, quality 0 / 1 shadow tap / 1 bloom pass",
-          "frames": 533,
-          "durationMs": 6030.6,
-          "fps": 88.4,
-          "frameMs": {
-            "mean": 11.27,
-            "p50": 11.2,
-            "p95": 14.4,
-            "p99": 15.4,
-            "max": 27.1
-          },
-          "long25": 1,
-          "long50": 0,
-          "cpuMs": {
-            "simStep": 0.515,
-            "copyGrid": 0.181,
-            "updateGrid": 1.52,
-            "gameUpdate": 0.021,
-            "renderSubmit": 0.119,
-            "total": 2.356
-          },
-          "stats": {
-            "fps": 87.16958137309346,
-            "frameMs": 11.471891733882629,
-            "gpu": "nvidia ampere",
-            "backend": "webgpu",
-            "width": 1920,
-            "height": 1080,
-            "cssWidth": 1920,
-            "cssHeight": 1080,
-            "dpr": 1,
-            "renderScale": 1,
-            "materialCount": 108,
-            "profile": "desktop",
-            "profileReason": "desktop",
-            "quality": 0,
-            "maxDpr": 2,
-            "shadowTaps": 1,
-            "bloomPasses": 1,
-            "frames": 2543,
-            "lost": false,
-            "lostReason": "",
-            "initError": null
-          },
-          "appFps": 93.1,
-          "appFrameMs": 11.2,
-          "heap": {
-            "usedMB": 3.07,
-            "totalMB": 3.88
-          },
-          "tick": 1940,
-          "particles": 45866,
-          "viewport": {
-            "innerW": 1920,
-            "innerH": 1080,
-            "dpr": 1,
-            "canvasW": 1920,
-            "canvasH": 1080
-          },
-          "profile": {
-            "name": "desktop",
-            "maxDpr": 2,
-            "initialScale": 1,
-            "minScale": 0.55,
-            "quality": 1,
-            "shadowTaps": 2,
-            "bloomPasses": 1,
-            "reason": "desktop"
-          },
-          "quality": 0,
-          "shadowTaps": 1,
-          "bloomPasses": 1,
-          "renderScale": 1,
-          "adaptive": false
-        },
-        {
-          "id": "desktop-1920x1080-chemistry",
-          "label": "Desktop profile, 1920x1080, Chemistry Lab preset",
-          "frames": 394,
-          "durationMs": 6037.6,
-          "fps": 65.3,
-          "frameMs": {
-            "mean": 15.25,
-            "p50": 15.2,
-            "p95": 31.3,
-            "p99": 33.3,
-            "max": 34.6
-          },
-          "long25": 29,
-          "long50": 0,
-          "cpuMs": {
-            "simStep": 0.857,
-            "copyGrid": 0.197,
-            "updateGrid": 1.716,
-            "gameUpdate": 0.028,
-            "renderSubmit": 0.155,
-            "total": 2.953
-          },
-          "stats": {
-            "fps": 67.41875229992925,
-            "frameMs": 14.832668447366823,
-            "gpu": "nvidia ampere",
-            "backend": "webgpu",
-            "width": 1920,
-            "height": 1080,
-            "cssWidth": 1920,
-            "cssHeight": 1080,
-            "dpr": 1,
-            "renderScale": 1,
-            "materialCount": 108,
-            "profile": "desktop",
-            "profileReason": "desktop",
-            "quality": 1,
-            "maxDpr": 2,
-            "shadowTaps": 2,
-            "bloomPasses": 1,
-            "frames": 3242,
-            "lost": false,
-            "lostReason": "",
-            "initError": null
-          },
-          "appFps": 67.4,
-          "appFrameMs": 14.11,
-          "heap": {
-            "usedMB": 3.82,
-            "totalMB": 4.63
-          },
-          "tick": 531,
-          "particles": 50724,
-          "viewport": {
-            "innerW": 1920,
-            "innerH": 1080,
-            "dpr": 1,
-            "canvasW": 1920,
-            "canvasH": 1080
-          },
-          "profile": {
-            "name": "desktop",
-            "maxDpr": 2,
-            "initialScale": 1,
-            "minScale": 0.55,
-            "quality": 1,
-            "shadowTaps": 2,
-            "bloomPasses": 1,
-            "reason": "desktop"
-          },
-          "quality": 1,
-          "shadowTaps": 2,
-          "bloomPasses": 1,
-          "renderScale": 1,
-          "adaptive": true
-        },
-        {
-          "id": "desktop-1920x1080-busy96",
-          "label": "Desktop profile, 1920x1080, busy mixed-material grid (92% filled)",
-          "busyPlaced": {
-            "placed": 323873,
-            "maxMat": 0
-          },
-          "frames": 441,
-          "durationMs": 6024.5,
-          "fps": 73.2,
-          "frameMs": {
-            "mean": 13.61,
-            "p50": 13.7,
-            "p95": 15.8,
-            "p99": 16.8,
-            "max": 32.5
-          },
-          "long25": 2,
-          "long50": 0,
-          "cpuMs": {
-            "simStep": 0.658,
-            "copyGrid": 0.189,
-            "updateGrid": 1.564,
-            "gameUpdate": 0.025,
-            "renderSubmit": 0.141,
-            "total": 2.577
-          },
-          "stats": {
-            "fps": 72.97939328911407,
-            "frameMs": 13.702498129004924,
-            "gpu": "nvidia ampere",
-            "backend": "webgpu",
-            "width": 1920,
-            "height": 1080,
-            "cssWidth": 1920,
-            "cssHeight": 1080,
-            "dpr": 1,
-            "renderScale": 1,
-            "materialCount": 108,
-            "profile": "desktop",
-            "profileReason": "desktop",
-            "quality": 1,
-            "maxDpr": 2,
-            "shadowTaps": 2,
-            "bloomPasses": 1,
-            "frames": 3794,
-            "lost": false,
-            "lostReason": "",
-            "initError": null
-          },
-          "appFps": 72.4,
-          "appFrameMs": 13.19,
-          "heap": {
-            "usedMB": 3.68,
-            "totalMB": 5.13
-          },
-          "tick": 983,
-          "particles": 10009,
-          "viewport": {
-            "innerW": 1920,
-            "innerH": 1080,
-            "dpr": 1,
-            "canvasW": 1920,
-            "canvasH": 1080
-          },
-          "profile": {
-            "name": "desktop",
-            "maxDpr": 2,
-            "initialScale": 1,
-            "minScale": 0.55,
-            "quality": 1,
-            "shadowTaps": 2,
-            "bloomPasses": 1,
-            "reason": "desktop"
-          },
-          "quality": 1,
-          "shadowTaps": 2,
-          "bloomPasses": 1,
-          "renderScale": 1,
-          "adaptive": true
-        },
-        {
-          "id": "mobile-844x390",
-          "label": "Mobile profile (forced), 844x390 landscape, dpr 2",
-          "boot": {
-            "bootMs": 508,
-            "navToReadyMs": 1485,
-            "firstFrames": {
-              "intervals": [
-                -4.4,
-                5.6,
-                5.5,
-                4.6,
-                3.7,
-                4.8,
-                4.2,
-                3.4,
-                3.7,
-                4,
-                5.1,
-                3.8
-              ],
-              "maxMs": 5.6,
-              "totalMs": 44
-            }
-          },
-          "frames": 1128,
-          "durationMs": 6014.4,
-          "fps": 187.5,
-          "frameMs": {
-            "mean": 5.32,
-            "p50": 3.8,
-            "p95": 11,
-            "p99": 12,
-            "max": 12.7
-          },
-          "long25": 0,
-          "long50": 0,
-          "cpuMs": {
-            "simStep": 0.277,
-            "copyGrid": 0.207,
-            "updateGrid": 0.448,
-            "gameUpdate": 0.026,
-            "renderSubmit": 0.141,
-            "total": 1.098
-          },
-          "stats": {
-            "fps": 153.9629846894692,
-            "frameMs": 6.495067642504583,
-            "gpu": "nvidia ampere",
-            "backend": "webgpu",
-            "width": 1055,
-            "height": 488,
-            "cssWidth": 844,
-            "cssHeight": 390,
-            "dpr": 1.25,
-            "renderScale": 1,
-            "materialCount": 108,
-            "profile": "mobile",
-            "profileReason": "coarse-pointer",
-            "quality": 0,
-            "maxDpr": 1.25,
-            "shadowTaps": 1,
-            "bloomPasses": 1,
-            "frames": 2055,
-            "lost": false,
-            "lostReason": "",
-            "initError": null
-          },
-          "appFps": 162.9,
-          "appFrameMs": 6.05,
-          "heap": {
-            "usedMB": 3.52,
-            "totalMB": 5.26
-          },
-          "tick": 568,
-          "particles": 45866,
-          "viewport": {
-            "innerW": 844,
-            "innerH": 390,
-            "dpr": 2,
-            "canvasW": 1055,
-            "canvasH": 488
-          },
-          "profile": {
-            "name": "mobile",
-            "maxDpr": 1.25,
-            "initialScale": 0.5,
-            "minScale": 0.35,
-            "quality": 0,
-            "shadowTaps": 1,
-            "bloomPasses": 1,
-            "reason": "coarse-pointer"
-          },
-          "quality": 0,
-          "shadowTaps": 1,
-          "bloomPasses": 1,
-          "renderScale": 1,
-          "adaptive": true
-        },
-        {
-          "id": "mobile-844x390-native",
-          "label": "Mobile profile (forced), 844x390, adaptive off, scale 1",
-          "frames": 748,
-          "durationMs": 6019.7,
-          "fps": 124.3,
-          "frameMs": {
-            "mean": 8.02,
-            "p50": 8.5,
-            "p95": 14.4,
-            "p99": 15.4,
-            "max": 17.1
-          },
-          "long25": 0,
-          "long50": 0,
-          "cpuMs": {
-            "simStep": 0.456,
-            "copyGrid": 0.218,
-            "updateGrid": 1.297,
-            "gameUpdate": 0.026,
-            "renderSubmit": 0.144,
-            "total": 2.142
-          },
-          "stats": {
-            "fps": 106.98501615458225,
-            "frameMs": 9.347103322909291,
-            "gpu": "nvidia ampere",
-            "backend": "webgpu",
-            "width": 1055,
-            "height": 488,
-            "cssWidth": 844,
-            "cssHeight": 390,
-            "dpr": 1.25,
-            "renderScale": 1,
-            "materialCount": 108,
-            "profile": "mobile",
-            "profileReason": "coarse-pointer",
-            "quality": 0,
-            "maxDpr": 1.25,
-            "shadowTaps": 1,
-            "bloomPasses": 1,
-            "frames": 3033,
-            "lost": false,
-            "lostReason": "",
-            "initError": null
-          },
-          "appFps": 110.7,
-          "appFrameMs": 9.02,
-          "heap": {
-            "usedMB": 2.93,
-            "totalMB": 4.01
-          },
-          "tick": 992,
-          "particles": 45866,
-          "viewport": {
-            "innerW": 844,
-            "innerH": 390,
-            "dpr": 2,
-            "canvasW": 1055,
-            "canvasH": 488
-          },
-          "profile": {
-            "name": "mobile",
-            "maxDpr": 1.25,
-            "initialScale": 0.5,
-            "minScale": 0.35,
-            "quality": 0,
-            "shadowTaps": 1,
-            "bloomPasses": 1,
-            "reason": "coarse-pointer"
-          },
-          "quality": 0,
-          "shadowTaps": 1,
-          "bloomPasses": 1,
-          "renderScale": 1,
-          "adaptive": false
-        },
-        {
-          "id": "mobile-844x390-nobackdrop",
-          "label": "Mobile profile (forced), 844x390, scale 1, CSS backdrop-filter disabled",
-          "frames": 624,
-          "durationMs": 6033.5,
-          "fps": 103.4,
-          "frameMs": {
-            "mean": 9.63,
-            "p50": 9.6,
-            "p95": 15.8,
-            "p99": 16.4,
-            "max": 17.2
-          },
-          "long25": 0,
-          "long50": 0,
-          "cpuMs": {
-            "simStep": 0.575,
-            "copyGrid": 0.224,
-            "updateGrid": 0.336,
-            "gameUpdate": 0.032,
-            "renderSubmit": 0.169,
-            "total": 1.336
-          },
-          "stats": {
-            "fps": 99.97625493223477,
-            "frameMs": 10.00237507073868,
-            "gpu": "nvidia ampere",
-            "backend": "webgpu",
-            "width": 1055,
-            "height": 488,
-            "cssWidth": 844,
-            "cssHeight": 390,
-            "dpr": 1.25,
-            "renderScale": 1,
-            "materialCount": 108,
-            "profile": "mobile",
-            "profileReason": "coarse-pointer",
-            "quality": 0,
-            "maxDpr": 1.25,
-            "shadowTaps": 1,
-            "bloomPasses": 1,
-            "frames": 3766,
-            "lost": false,
-            "lostReason": "",
-            "initError": null
-          },
-          "appFps": 103.7,
-          "appFrameMs": 9.53,
-          "heap": {
-            "usedMB": 2.87,
-            "totalMB": 4.01
-          },
-          "tick": 1415,
-          "particles": 45866,
-          "viewport": {
-            "innerW": 844,
-            "innerH": 390,
-            "dpr": 2,
-            "canvasW": 1055,
-            "canvasH": 488
-          },
-          "profile": {
-            "name": "mobile",
-            "maxDpr": 1.25,
-            "initialScale": 0.5,
-            "minScale": 0.35,
-            "quality": 0,
-            "shadowTaps": 1,
-            "bloomPasses": 1,
-            "reason": "coarse-pointer"
-          },
-          "quality": 0,
-          "shadowTaps": 1,
-          "bloomPasses": 1,
-          "renderScale": 1,
-          "adaptive": false
-        },
-        {
-          "id": "mobile-390x844",
-          "label": "Mobile profile (forced), 390x844 portrait, dpr 2",
-          "boot": {
-            "bootMs": 559,
-            "navToReadyMs": 1247,
-            "firstFrames": {
-              "intervals": [
-                -6.2,
-                7.8,
-                5.2,
-                5.3,
-                7,
-                5.1,
-                3.6,
-                2,
-                2.8,
-                3.9,
-                3.3,
-                4.5
-              ],
-              "maxMs": 7.8,
-              "totalMs": 44.3
-            }
-          },
-          "frames": 636,
-          "durationMs": 6017.9,
-          "fps": 105.7,
-          "frameMs": {
-            "mean": 9.44,
-            "p50": 9.4,
-            "p95": 15.3,
-            "p99": 16.3,
-            "max": 17.9
-          },
-          "long25": 0,
-          "long50": 0,
-          "cpuMs": {
-            "simStep": 0.555,
-            "copyGrid": 0.224,
-            "updateGrid": 0.809,
-            "gameUpdate": 0.029,
-            "renderSubmit": 0.151,
-            "total": 1.769
-          },
-          "stats": {
-            "fps": 102.28401299812342,
-            "frameMs": 9.776698925748512,
-            "gpu": "nvidia ampere",
-            "backend": "webgpu",
-            "width": 488,
-            "height": 1055,
-            "cssWidth": 390,
-            "cssHeight": 844,
-            "dpr": 1.25,
-            "renderScale": 1,
-            "materialCount": 108,
-            "profile": "mobile",
-            "profileReason": "coarse-pointer",
-            "quality": 0,
-            "maxDpr": 1.25,
-            "shadowTaps": 1,
-            "bloomPasses": 1,
-            "frames": 1249,
-            "lost": false,
-            "lostReason": "",
-            "initError": null
-          },
-          "appFps": 106.1,
-          "appFrameMs": 9.1,
-          "heap": {
-            "usedMB": 2.99,
-            "totalMB": 3.76
-          },
-          "tick": 595,
-          "particles": 45866,
-          "viewport": {
-            "innerW": 390,
-            "innerH": 844,
-            "dpr": 2,
-            "canvasW": 488,
-            "canvasH": 1055
-          },
-          "profile": {
-            "name": "mobile",
-            "maxDpr": 1.25,
-            "initialScale": 0.5,
-            "minScale": 0.35,
-            "quality": 0,
-            "shadowTaps": 1,
-            "bloomPasses": 1,
-            "reason": "coarse-pointer"
-          },
-          "quality": 0,
-          "shadowTaps": 1,
-          "bloomPasses": 1,
-          "renderScale": 1,
-          "adaptive": true
-        }
-      ]
-    }
+    "uncapped": null
   },
-  "finishedAt": "2026-12-27T00:44:05.671Z"
+  "finishedAt": "2026-12-27T02:00:27.659Z"
 }

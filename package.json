@@ -3,11 +3,15 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "A 3D falling-sand chemistry sandbox with a Blood/WASM simulation core and a WebGPU renderer.",
+  "description": "A 3D falling-sand chemistry sandbox with a 100% Blood/WASM app and simulation core and a WebGPU renderer.",
   "scripts": {
     "build:sim": "bun scripts/build-sim.mjs",
+    "build:app": "bun scripts/build-app.mjs",
+    "build": "bun scripts/build-sim.mjs && bun scripts/build-app.mjs",
     "dev": "bun scripts/serve.mjs",
     "test": "bun scripts/test.mjs",
-    "verify": "bun scripts/verify.mjs"
+    "smoke": "bun tests/browser-smoke.mjs",
+    "verify": "bun tests/browser-smoke.mjs",
+    "perf": "bun scripts/perf.mjs"
   }
 }

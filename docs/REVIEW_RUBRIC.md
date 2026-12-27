@@ -5,7 +5,7 @@ Severity: **Critical** (broken, unsafe, data loss, cannot run), **Required** (mu
 Reviewers do not edit files. Report findings with file:line, evidence (command output / screenshot path), and a concrete fix. Re-run the lane's checks yourself; do not trust the worker's report.
 
 ## All lanes
-- Does it satisfy the user's raw requirements and docs/ABI.md + docs/CONTRACTS.md?
+- Does it satisfy the user's raw requirements and docs/ABI.md + docs/HOST_ABI.md + docs/APP_MODULES.md + docs/CONTRACTS.md?
 - Does it stay inside its file ownership? Any accidental edits to other lanes?
 - Is it lightweight (no heavy dependencies, no network assets, no giant generated files)?
 - Are errors handled with clear user-facing messages?
@@ -19,7 +19,7 @@ Reviewers do not edit files. Report findings with file:line, evidence (command o
 - Look for out-of-bounds indexing, double-moves, bias, stuck cells, infinite loops, non-determinism.
 
 ## Lighting & Rendering (WebGPU)
-- Run the app/preview in a real browser with WebGPU (agent-browser `--webgpu --headed`, own session). Inspect screenshots with your eyes.
+- Run the app in a real browser with WebGPU (own Chrome + CDP session, or `bun tests/browser-smoke.mjs`). Inspect screenshots with your eyes.
 - Check: no black canvas, no shader compile errors, no console errors, correct grid orientation, materials readable, shadows/AO, emissive glow/bloom, water/glass transparency, selection highlight, post-processing not washing out detail.
 - Check performance: FPS/frame time at 1080p; adaptive scale; resize; DPR cap.
 - Check code quality: no per-frame allocations/pipeline creation, buffer sizes, error handling, WebGPU unavailable message.
@@ -27,7 +27,7 @@ Reviewers do not edit files. Report findings with file:line, evidence (command o
 ## Scene, Props & Environment
 - Inspect the diorama in the running app from several camera angles; is it rich, readable, cohesive, and not blocking the play area?
 - Verify bounds, no interior obstruction, static cell count, material usage, no accidental simulation-breaking props (e.g. fire that burns the lab).
-- Check materials.js palette/descriptions match what is rendered and docs.
+- Check `app/src/materials.blood` palette/descriptions match what is rendered and docs.
 
 ## Physics & Game Experience
 - Play it: WASD, mouse look, pointer lock, Space/Ctrl, Shift, left/right click, wheel, number keys, [ ], R, P, H, M, Esc.
@@ -35,8 +35,8 @@ Reviewers do not edit files. Report findings with file:line, evidence (command o
 - Check HUD updates and no stuck pointer/keyboard state after blur/Esc.
 
 ## Web Shell, Build & Integration
-- Run `bun scripts/build-sim.mjs`, `bun scripts/serve.mjs`, load in browser, check console/network, WebGPU active, loading/error overlays, HUD layout at 1440x900 and 1024x768, buttons/hotbar/presets/actions work.
-- Check `window.__elemental` QA hooks, memory growth handling, error paths, no external network requests.
+- Run `bun scripts/build-sim.mjs`, `bun scripts/build-app.mjs`, `bun scripts/serve.mjs`, load in browser, check console/network, WebGPU active, loading/error overlays, HUD layout at 1440x900 and 1024x768, buttons/hotbar/presets/actions work.
+- Check `window.__elemental` QA hooks (`ready`, `errors`, `debug()`), memory growth handling, error paths, no external network requests, and that JS stays a thin host shim (no game logic in `web/host.js`).
 - Check scripts work on Windows (paths, shell, wasm MIME).
 
 ## QA, Docs & Release
