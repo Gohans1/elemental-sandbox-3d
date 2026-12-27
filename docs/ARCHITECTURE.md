@@ -132,7 +132,7 @@ Module map (interfaces in [APP_MODULES.md](APP_MODULES.md), host imports in [HOS
 - `host.blood` — `extern service Host` declarations for every browser import.
 - `materials.blood` — 108-material table (id, name, color, opacity, emissive, roughness, metalness, density, category, description) + `mat_fill_buffer` (12 floats per material for the GPU storage buffer).
 - `shaders.blood` — raw WGSL strings: raymarch, bloom bright/blur/composite, post (ACES, vignette, grain), particle alpha/add passes.
-- `render.blood` — WebGPU device setup, pipelines, bind groups, grid texture upload, per-frame render passes, resize/adaptive render scale, profiles (desktop/mobile/low).
+- `render.blood` — WebGPU device setup, pipelines, bind groups, grid storage buffer upload, per-frame render passes, resize/adaptive render scale, profiles (desktop/mobile/low).
 - `fx_gpu.blood` — particle storage buffer upload, explosion flash/trauma, particle passes.
 - `ui.blood` — builds the 108-slot hotbar, category chips and reactions legend; mutates the static preset/help/boot/error overlays, toast and HUD stats/hover/selection/brush/pause/audio state.
 - `audio.blood` — procedural WebAudio synthesis (pour, fire, explosion, UI clicks) into a PCM ring buffer.

@@ -56,7 +56,7 @@ pub fn ui_help_open(u: Ui) -> bool
 pub fn ui_set_filter(mut u: Ui, filter: u8) needs { Host }
 pub fn ui_set_query(mut u: Ui, q: str) needs { Host }
 pub fn ui_handle_click(mut u: Ui, target: u32) -> Click
-pub fn ui_on_timeout(mut u: Ui) needs { Host }
+pub fn ui_tick(mut u: Ui, dt: f32) needs { Host }
 pub fn ui_on_timeout_boot(mut u: Ui) needs { Host }
 ```
 `Click` (in state.blood): `{ kind: u8, value: u32 }` — kind 0 none, 1 select material (value=id), 2 preset (value=index 0..5), 3 action (value=`ACT_*`), 4 filter chip (value=filter 0..5), 5 reload, 6 dismiss error, 7 help backdrop close.

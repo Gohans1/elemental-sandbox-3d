@@ -96,7 +96,10 @@ fn app_boot_state(mut a: App) needs { Host } {
     let mobile = a.render.profile != 0u8
     let fx_ok = fxgpu_init(mut a.fx, a.gpu_format, mobile)
     if !fx_ok {
-        ui_show_error(mut a.ui, "WebGPU unavailable", "This sandbox needs WebGPU", "The effects renderer could not be initialized.", a.render.init_error)
+        let eb: [u8; 256] = [0u8; 256]
+        let en = Host.wgpu_take_error(eb)
+        let emsg = if en > 0u32 { std.text.from_utf8_slice(eb[0..en.to_u64()]) ?? "" } else { "" }
+        ui_show_error(mut a.ui, "WebGPU unavailable", "This sandbox needs WebGPU", "The effects renderer could not be initialized.", emsg)
         return
     }
     render_resize(mut a.render, vp0, vp1, vp2)

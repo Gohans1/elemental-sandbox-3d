@@ -111,6 +111,7 @@
   let audioEnabled = false;
   let audioNext = 0;
   let lastMeasure = [0, 0, 0, 0];
+  let swapViewSlot = 0;
 
   // ---------------------------------------------------------------- DOM event mapping
   const KEY_CODES = {
@@ -254,7 +255,9 @@
       try {
         currentEncoder = device.createCommandEncoder({ label: 'frame' });
         const tex = context.getCurrentTexture();
-        return addHandle(viewTable, tex.createView());
+        if (!swapViewSlot) swapViewSlot = addHandle(viewTable, null);
+        viewTable[swapViewSlot] = tex.createView();
+        return swapViewSlot;
       } catch (err) { lastError = String(err?.message || err); console.error('[wgpu catch]', lastError); currentEncoder = null; return 0; }
     },
     wgpu_begin_pass(target, loadOp, r, g, b, a) {

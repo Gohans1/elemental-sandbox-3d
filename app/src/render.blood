@@ -504,7 +504,6 @@ pub fn render_frame(mut r: Render, mut fx: FxGpu, sim_h: u64, cam: CameraView, s
         fullscreen(r.composite_pipeline, r.composite_bg, swap)
     }
     Host.wgpu_submit()
-    Host.wgpu_destroy_view(swap)
 }
 
 pub fn render_destroy(mut r: Render) needs { Host } {

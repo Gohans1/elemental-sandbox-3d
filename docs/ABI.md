@@ -30,7 +30,7 @@ IDs **0–21** are the original core set below. IDs **22–107** are the expande
 | 12 | plant | Plant | static solid, grows in water, flammable |
 | 13 | salt | Salt | powder, dissolves in water |
 | 14 | glass | Glass | static solid, transparent |
-| 15 | metal | Metal | static solid, inert to acid; lava can melt it (physical) |
+| 15 | metal | Metal | static solid, inert to acid and lava |
 | 16 | gunpowder | Gunpowder | powder, explosive |
 | 17 | ash | Ash | powder |
 | 18 | crystal | Crystal | static solid, glows, grows in water |
