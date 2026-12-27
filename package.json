@@ -1,0 +1,13 @@
+{
+  "name": "elemental-sandbox-3d",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A 3D falling-sand chemistry sandbox with a Blood/WASM simulation core and a WebGPU renderer.",
+  "scripts": {
+    "build:sim": "bun scripts/build-sim.mjs",
+    "dev": "bun scripts/serve.mjs",
+    "test": "bun scripts/test.mjs",
+    "verify": "bun scripts/verify.mjs"
+  }
+}

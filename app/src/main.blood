@@ -1,0 +1,14 @@
+namespace app;
+
+@export("app_root")
+pub fn root() -> u32 { 0x454C454D }
+
+@export("app_boot")
+pub fn boot(seed: u32, gpu_status: u32) -> u32 needs { Host } {
+    let msg = "boot ok"
+    let b = std.bytes.of_str(msg)
+    Host.host_log(0u32, b)
+    let h = sim.init(seed)
+    if h == 0u64 { return 1u32 }
+    0u32
+}

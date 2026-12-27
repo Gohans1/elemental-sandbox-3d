@@ -1,0 +1,1048 @@
+namespace sim;
+
+// One cellular-automaton tick: clear moved flags, then sweep bottom-to-top.
+pub fn step_once(mut w: World) {
+    w.blast_left = 512
+    let mv = w.moved.view_of_mut()
+    let i: u64 = 0
+    while i < w.n {
+        mv[i] = 0
+        i += 1
+    }
+    let ww = w.w
+    let hh = w.h
+    let dd = w.d
+    let ci: u64 = 0
+    let z: i32 = 0
+    while z < dd {
+        let y: i32 = 0
+        while y < hh {
+            let x: i32 = 0
+            while x < ww {
+                if w.moved[ci] == 0 {
+                    let m = w.grid[ci]
+                    if m != AIR {
+                        let cls = CLASS[m]
+                        if cls == 1 {
+                            powder(mut w, x, y, z, ci, m)
+                        } else if cls == 2 {
+                            liquid(mut w, x, y, z, ci, m)
+                        } else if cls == 3 {
+                            gas(mut w, x, y, z, ci, m)
+                        } else if cls == 4 {
+                            fire(mut w, x, y, z, ci)
+                        } else if cls == 6 {
+                            ice(mut w, x, y, z, ci)
+                        } else if cls == 5 && (REACT[m] & 8) != 0 {
+                            solid(mut w, x, y, z, ci, m)
+                        }
+                    }
+                }
+                ci += 1
+                x += 1
+            }
+            y += 1
+        }
+        z += 1
+    }
+    w.tick += 1
+}
+
+fn powder_can_sink(m: u8, target: u8) -> bool {
+    if target == AIR || is_gas(target) { return true }
+    if is_liquid(target) { return density(target) < density(m) }
+    false
+}
+
+fn liquid_can_sink(dens: i32, target: u8) -> bool {
+    if target == AIR || is_gas(target) { return true }
+    if is_liquid(target) || is_powder(target) { return density(target) < dens }
+    false
+}
+
+pub fn touches_hot(w: World, x: i32, y: i32, z: i32, i: u64) -> bool {
+    let ww = w.w
+    let hh = w.h
+    let dd = w.d
+    let wwu = ww.to_u64()
+    let plane = (ww * hh).to_u64()
+    if x > 0 { let m = w.grid[i - 1]; if m == FIRE || m == LAVA { return true } }
+    if x < ww - 1 { let m = w.grid[i + 1]; if m == FIRE || m == LAVA { return true } }
+    if y > 0 { let m = w.grid[i - wwu]; if m == FIRE || m == LAVA { return true } }
+    if y < hh - 1 { let m = w.grid[i + wwu]; if m == FIRE || m == LAVA { return true } }
+    if z > 0 { let m = w.grid[i - plane]; if m == FIRE || m == LAVA { return true } }
+    if z < dd - 1 { let m = w.grid[i + plane]; if m == FIRE || m == LAVA { return true } }
+    false
+}
+
+fn touches_condenser(w: World, x: i32, y: i32, z: i32, i: u64) -> bool {
+    let ww = w.w
+    let hh = w.h
+    let dd = w.d
+    let wwu = ww.to_u64()
+    let plane = (ww * hh).to_u64()
+    if x > 0 { let m = w.grid[i - 1]; if m == ICE || m == GLASS || m == SNOW { return true } }
+    if x < ww - 1 { let m = w.grid[i + 1]; if m == ICE || m == GLASS || m == SNOW { return true } }
+    if y > 0 { let m = w.grid[i - wwu]; if m == ICE || m == GLASS || m == SNOW { return true } }
+    if y < hh - 1 { let m = w.grid[i + wwu]; if m == ICE || m == GLASS || m == SNOW { return true } }
+    if z > 0 { let m = w.grid[i - plane]; if m == ICE || m == GLASS || m == SNOW { return true } }
+    if z < dd - 1 { let m = w.grid[i + plane]; if m == ICE || m == GLASS || m == SNOW { return true } }
+    false
+}
+
+// Put a salt grain next to a boiling brine cell (prefers the cell below).
+fn try_salt_near(mut w: World, x: i32, y: i32, z: i32, i: u64) {
+    let ww = w.w
+    let hh = w.h
+    let dd = w.d
+    let wwu = ww.to_u64()
+    let plane = (ww * hh).to_u64()
+    if y > 0 {
+        let j = i - wwu
+        if w.grid[j] == AIR {
+            w.grid[j] = SALT
+            w.life[j] = 0
+            w.moved[j] = 1
+            return
+        }
+    }
+    if x > 0 { if salt_at(mut w, i - 1) { return } }
+    if x < ww - 1 { if salt_at(mut w, i + 1) { return } }
+    if y < hh - 1 { if salt_at(mut w, i + wwu) { return } }
+    if z > 0 { if salt_at(mut w, i - plane) { return } }
+    if z < dd - 1 { if salt_at(mut w, i + plane) { return } }
+}
+
+fn salt_at(mut w: World, j: u64) -> bool {
+    if w.grid[j] == AIR {
+        w.grid[j] = SALT
+        w.life[j] = 0
+        w.moved[j] = 1
+        return true
+    }
+    false
+}
+
+// ---------------------------------------------------------------------------
+// Powders
+// ---------------------------------------------------------------------------
+
+fn powder(mut w: World, x: i32, y: i32, z: i32, i: u64, m: u8) {
+    let ww = w.w
+    let dd = w.d
+    if m == GUNPOWDER {
+        // A13: gunpowder + fire/heat detonates
+        if touches_hot(w, x, y, z, i) {
+            ignite(mut w, i, x, y, z, GUNPOWDER)
+            return
+        }
+    } else if m == SALT {
+        // C27: dissolution
+        let wwu = ww.to_u64()
+        let plane = (ww * w.h).to_u64()
+        if x > 0 { if w.grid[i - 1] == WATER { salt_to_brine(mut w, i); return } }
+        if x < ww - 1 { if w.grid[i + 1] == WATER { salt_to_brine(mut w, i); return } }
+        if y > 0 { if w.grid[i - wwu] == WATER { salt_to_brine(mut w, i); return } }
+        if y < w.h - 1 { if w.grid[i + wwu] == WATER { salt_to_brine(mut w, i); return } }
+        if z > 0 { if w.grid[i - plane] == WATER { salt_to_brine(mut w, i); return } }
+        if z < dd - 1 { if w.grid[i + plane] == WATER { salt_to_brine(mut w, i); return } }
+    } else if (REACT[m] & 1) != 0 {
+        if powder_react(mut w, x, y, z, i, m) { return }
+    }
+    if y == 0 { return }
+    let wwu = ww.to_u64()
+    let base = i - wwu
+    let dens = DENSITY[m]
+    let tm = w.grid[base]
+    if tm == AIR || CLASS[tm] == 3 || (CLASS[tm] == 2 && DENSITY[tm] < dens) {
+        swap_cells(mut w, i, base)
+        return
+    }
+    let plane = (ww * w.h).to_u64()
+    let start = (rand(mut w) & 3).to_i32()
+    let k: i32 = 0
+    while k < 4 {
+        let d = (start + k) & 3
+        if d == 0 {
+            if x < ww - 1 {
+                let t = base + 1
+                let t2 = w.grid[t]
+                if t2 == AIR || CLASS[t2] == 3 || (CLASS[t2] == 2 && DENSITY[t2] < dens) { swap_cells(mut w, i, t); return }
+            }
+        } else if d == 1 {
+            if x > 0 {
+                let t = base - 1
+                let t2 = w.grid[t]
+                if t2 == AIR || CLASS[t2] == 3 || (CLASS[t2] == 2 && DENSITY[t2] < dens) { swap_cells(mut w, i, t); return }
+            }
+        } else if d == 2 {
+            if z < dd - 1 {
+                let t = base + plane
+                let t2 = w.grid[t]
+                if t2 == AIR || CLASS[t2] == 3 || (CLASS[t2] == 2 && DENSITY[t2] < dens) { swap_cells(mut w, i, t); return }
+            }
+        } else {
+            if z > 0 {
+                let t = base - plane
+                let t2 = w.grid[t]
+                if t2 == AIR || CLASS[t2] == 3 || (CLASS[t2] == 2 && DENSITY[t2] < dens) { swap_cells(mut w, i, t); return }
+            }
+        }
+        k += 1
+    }
+}
+
+fn salt_to_brine(mut w: World, i: u64) {
+    w.grid[i] = BRINE
+    w.life[i] = 0
+    w.moved[i] = 1
+}
+
+// ---------------------------------------------------------------------------
+// Liquids
+// ---------------------------------------------------------------------------
+
+fn liquid(mut w: World, x: i32, y: i32, z: i32, i: u64, m: u8) {
+    if m == LAVA {
+        if lava_react(mut w, x, y, z, i) { return }
+    } else if m == WATER {
+        if water_react(mut w, x, y, z, i) { return }
+    } else if m == ACID {
+        if acid_react(mut w, x, y, z, i) { return }
+    } else if m == BRINE {
+        if brine_react(mut w, x, y, z, i) { return }
+    } else if m == OIL {
+        if oil_react(mut w, x, y, z, i) { return }
+    } else if (REACT[m] & 2) != 0 {
+        if liquid_react(mut w, x, y, z, i, m) { return }
+    }
+    let ww = w.w
+    let hh = w.h
+    let dd = w.d
+    let wwu = ww.to_u64()
+    let plane = (ww * hh).to_u64()
+    let dens = DENSITY[m]
+    let visc = m == LAVA || m == HONEY || m == MUD || m == SYRUP
+    if visc {
+        // Viscous liquids (lava, honey, mud, syrup) move at half speed.
+        if (rand(mut w) & 1) == 0 { return }
+    }
+    // Buoyancy: a lighter liquid rises through a denser one above it.
+    if y < hh - 1 {
+        let above = i + wwu
+        let am = w.grid[above]
+        if CLASS[am] == 2 && DENSITY[am] > dens {
+            swap_cells(mut w, i, above)
+            return
+        }
+    }
+    if y > 0 {
+        let below = i - wwu
+        let bm = w.grid[below]
+        if bm == AIR || CLASS[bm] == 3 || ((CLASS[bm] == 2 || CLASS[bm] == 1) && DENSITY[bm] < dens) {
+            swap_cells(mut w, i, below)
+            return
+        }
+        let start = (rand(mut w) & 3).to_i32()
+        let k: i32 = 0
+        while k < 4 {
+            let d = (start + k) & 3
+            if d == 0 {
+                if x < ww - 1 {
+                    let t = below + 1
+                    let tm = w.grid[t]
+                    if tm == AIR || CLASS[tm] == 3 || ((CLASS[tm] == 2 || CLASS[tm] == 1) && DENSITY[tm] < dens) { swap_cells(mut w, i, t); return }
+                }
+            } else if d == 1 {
+                if x > 0 {
+                    let t = below - 1
+                    let tm = w.grid[t]
+                    if tm == AIR || CLASS[tm] == 3 || ((CLASS[tm] == 2 || CLASS[tm] == 1) && DENSITY[tm] < dens) { swap_cells(mut w, i, t); return }
+                }
+            } else if d == 2 {
+                if z < dd - 1 {
+                    let t = below + plane
+                    let tm = w.grid[t]
+                    if tm == AIR || CLASS[tm] == 3 || ((CLASS[tm] == 2 || CLASS[tm] == 1) && DENSITY[tm] < dens) { swap_cells(mut w, i, t); return }
+                }
+            } else {
+                if z > 0 {
+                    let t = below - plane
+                    let tm = w.grid[t]
+                    if tm == AIR || CLASS[tm] == 3 || ((CLASS[tm] == 2 || CLASS[tm] == 1) && DENSITY[tm] < dens) { swap_cells(mut w, i, t); return }
+                }
+            }
+            k += 1
+        }
+    }
+    if visc && (rand(mut w) & 3) != 0 { return }
+    let start2 = (rand(mut w) & 3).to_i32()
+    let k2: i32 = 0
+    while k2 < 4 {
+        let d = (start2 + k2) & 3
+        if d == 0 {
+            if x < ww - 1 {
+                let t = i + 1
+                let tm = w.grid[t]
+                if tm == AIR || CLASS[tm] == 3 || ((CLASS[tm] == 2 || CLASS[tm] == 1) && DENSITY[tm] < dens) { swap_cells(mut w, i, t); return }
+            }
+        } else if d == 1 {
+            if x > 0 {
+                let t = i - 1
+                let tm = w.grid[t]
+                if tm == AIR || CLASS[tm] == 3 || ((CLASS[tm] == 2 || CLASS[tm] == 1) && DENSITY[tm] < dens) { swap_cells(mut w, i, t); return }
+            }
+        } else if d == 2 {
+            if z < dd - 1 {
+                let t = i + plane
+                let tm = w.grid[t]
+                if tm == AIR || CLASS[tm] == 3 || ((CLASS[tm] == 2 || CLASS[tm] == 1) && DENSITY[tm] < dens) { swap_cells(mut w, i, t); return }
+            }
+        } else {
+            if z > 0 {
+                let t = i - plane
+                let tm = w.grid[t]
+                if tm == AIR || CLASS[tm] == 3 || ((CLASS[tm] == 2 || CLASS[tm] == 1) && DENSITY[tm] < dens) { swap_cells(mut w, i, t); return }
+            }
+        }
+        k2 += 1
+    }
+}
+
+fn lava_react(mut w: World, x: i32, y: i32, z: i32, i: u64) -> bool {
+    let ww = w.w
+    let hh = w.h
+    let dd = w.d
+    let wwu = ww.to_u64()
+    let plane = (ww * hh).to_u64()
+    if x > 0 { if lava_nb(mut w, i - 1, i, x - 1, y, z) { return true } }
+    if x < ww - 1 { if lava_nb(mut w, i + 1, i, x + 1, y, z) { return true } }
+    if y > 0 { if lava_nb(mut w, i - wwu, i, x, y - 1, z) { return true } }
+    if y < hh - 1 { if lava_nb(mut w, i + wwu, i, x, y + 1, z) { return true } }
+    if z > 0 { if lava_nb(mut w, i - plane, i, x, y, z - 1) { return true } }
+    if z < dd - 1 { if lava_nb(mut w, i + plane, i, x, y, z + 1) { return true } }
+    false
+}
+
+fn lava_nb(mut w: World, j: u64, i: u64, nx: i32, ny: i32, nz: i32) -> bool {
+    let nm = w.grid[j]
+    if nm == WATER {
+        // C11: lava quenches to stone, water boils
+        w.grid[j] = STEAM
+        w.life[j] = 70
+        w.moved[j] = 1
+        w.grid[i] = STONE
+        w.life[i] = 0
+        w.moved[i] = 1
+        return true
+    } else if nm == ICE || nm == SNOW {
+        // C12: lava solidifies, ice/snow melts
+        w.grid[j] = WATER
+        w.life[j] = 0
+        w.moved[j] = 1
+        w.grid[i] = STONE
+        w.life[i] = 0
+        w.moved[i] = 1
+        return true
+    } else if nm == BRINE {
+        // C11 + C28: lava -> stone, brine -> salt + steam
+        w.grid[j] = STEAM
+        w.life[j] = 70
+        w.moved[j] = 1
+        try_salt_near(mut w, nx, ny, nz, j)
+        w.grid[i] = STONE
+        w.life[i] = 0
+        w.moved[i] = 1
+        return true
+    } else if nm == SAND {
+        // C10: lava fuses sand into glass (slow)
+        if (rand(mut w) & 63) == 0 {
+            w.grid[j] = GLASS
+            w.life[j] = 0
+            w.moved[j] = 1
+        }
+    } else if nm == SUGAR || nm == HONEY || nm == SYRUP {
+        // C31: caramelisation by hot lava
+        w.grid[j] = CARAMEL
+        w.life[j] = 0
+        w.moved[j] = 1
+        let _ = spawn_air_near(mut w, nx, ny, nz, j, STEAM, 70)
+    } else if nm == WAX || nm == LIQUID_WAX {
+        // C22: lava melts wax (heat only, no ignition)
+        w.grid[j] = LIQUID_WAX
+        w.life[j] = 0
+        w.moved[j] = 1
+    } else if nm == CARAMEL {
+        // C31 product; lava is heat only, fire still burns caramel (A16)
+    } else if is_fuel(nm) {
+        ignite(mut w, j, nx, ny, nz, nm)
+    }
+    false
+}
+
+fn water_react(mut w: World, x: i32, y: i32, z: i32, i: u64) -> bool {
+    let ww = w.w
+    let hh = w.h
+    let dd = w.d
+    let wwu = ww.to_u64()
+    let plane = (ww * hh).to_u64()
+    if x > 0 { if water_nb(mut w, i - 1, i) { return true } }
+    if x < ww - 1 { if water_nb(mut w, i + 1, i) { return true } }
+    if y > 0 { if water_nb(mut w, i - wwu, i) { return true } }
+    if y < hh - 1 { if water_nb(mut w, i + wwu, i) { return true } }
+    if z > 0 { if water_nb(mut w, i - plane, i) { return true } }
+    if z < dd - 1 { if water_nb(mut w, i + plane, i) { return true } }
+    false
+}
+
+fn water_nb(mut w: World, j: u64, i: u64) -> bool {
+    let nm = w.grid[j]
+    if nm == SALT {
+        // C27: dissolution
+        w.grid[j] = BRINE
+        w.life[j] = 0
+        w.moved[j] = 1
+    } else if nm == LAVA {
+        // C11
+        w.grid[j] = STONE
+        w.life[j] = 0
+        w.moved[j] = 1
+        w.grid[i] = STEAM
+        w.life[i] = 70
+        w.moved[i] = 1
+        return true
+    } else if nm == FIRE {
+        // A21: H2O(l) -> H2O(g), fire is quenched
+        w.grid[j] = AIR
+        w.life[j] = 0
+        w.moved[j] = 1
+        w.grid[i] = STEAM
+        w.life[i] = 70
+        w.moved[i] = 1
+        return true
+    } else if nm == HYDROGEN_CHLORIDE {
+        // B16: HCl(g) -> HCl(aq)
+        w.grid[j] = ACID
+        w.life[j] = 0
+        w.moved[j] = 1
+    } else if nm == PLANT {
+        // C34: growth
+        if (rand(mut w) & 31) == 0 {
+            w.grid[i] = PLANT
+            w.life[i] = 0
+            w.moved[i] = 1
+            return true
+        }
+    } else if nm == CRYSTAL {
+        // C35: crystallisation
+        if (rand(mut w) & 127) == 0 {
+            w.grid[i] = CRYSTAL
+            w.life[i] = 0
+            w.moved[i] = 1
+            return true
+        }
+    } else if nm == ICE || nm == SNOW {
+        // C21: slow freezing
+        if (rand(mut w) & 255) == 0 {
+            w.grid[i] = ICE
+            w.life[i] = 0
+            w.moved[i] = 1
+            return true
+        }
+    }
+    false
+}
+
+fn acid_react(mut w: World, x: i32, y: i32, z: i32, i: u64) -> bool {
+    let ww = w.w
+    let hh = w.h
+    let dd = w.d
+    let wwu = ww.to_u64()
+    let plane = (ww * hh).to_u64()
+    if x > 0 { if acid_nb(mut w, i - 1, i, x, y, z) { return true } }
+    if x < ww - 1 { if acid_nb(mut w, i + 1, i, x, y, z) { return true } }
+    if y > 0 { if acid_nb(mut w, i - wwu, i, x, y, z) { return true } }
+    if y < hh - 1 { if acid_nb(mut w, i + wwu, i, x, y, z) { return true } }
+    if z > 0 { if acid_nb(mut w, i - plane, i, x, y, z) { return true } }
+    if z < dd - 1 { if acid_nb(mut w, i + plane, i, x, y, z) { return true } }
+    false
+}
+
+// HCl(aq) reactions B1-B10 and B26 only. Acid does not react with water, sand, stone, wood, plant, metal, paper, cloth, meat or bread.
+fn acid_nb(mut w: World, j: u64, i: u64, x: i32, y: i32, z: i32) -> bool {
+    let nm = w.grid[j]
+    if nm == LYE || nm == POTASSIUM_HYDROXIDE {
+        // B1 / B2: HCl + NaOH/KOH -> NaCl/KCl + H2O
+        w.grid[j] = SALT
+        w.life[j] = 0
+        w.moved[j] = 1
+        w.grid[i] = WATER
+        w.life[i] = 0
+        w.moved[i] = 1
+        return true
+    } else if nm == LIMESTONE {
+        // B3: 2 HCl + CaCO3 -> CaCl2 + CO2 + H2O
+        w.grid[j] = CALCIUM_CHLORIDE
+        w.life[j] = 0
+        w.moved[j] = 1
+        w.grid[i] = WATER
+        w.life[i] = 0
+        w.moved[i] = 1
+        if !spawn_air_near(mut w, x, y, z, i, CO2, 0) { w.grid[i] = CO2 }
+        return true
+    } else if nm == QUICKLIME || nm == SLAKED_LIME {
+        // B4 / B5: 2 HCl + CaO/Ca(OH)2 -> CaCl2 + H2O
+        w.grid[j] = CALCIUM_CHLORIDE
+        w.life[j] = 0
+        w.moved[j] = 1
+        w.grid[i] = WATER
+        w.life[i] = 0
+        w.moved[i] = 1
+        return true
+    } else if nm == BLEACH {
+        // B6: 2 HCl + NaOCl -> Cl2 + NaCl + H2O
+        w.grid[j] = SALT
+        w.life[j] = 0
+        w.moved[j] = 1
+        w.grid[i] = WATER
+        w.life[i] = 0
+        w.moved[i] = 1
+        if !spawn_air_near(mut w, x, y, z, i, CHLORINE, 0) { w.grid[i] = CHLORINE }
+        return true
+    } else if nm == AMMONIA {
+        // B7: HCl + NH3 -> NH4Cl
+        w.grid[j] = AMMONIUM_CHLORIDE
+        w.life[j] = 0
+        w.moved[j] = 1
+        w.grid[i] = AIR
+        w.life[i] = 0
+        w.moved[i] = 1
+        return true
+    } else if nm == IRON {
+        // B8: Fe + 2 HCl -> FeCl2 + H2
+        w.grid[j] = IRON_CHLORIDE
+        w.life[j] = 0
+        w.moved[j] = 1
+        w.grid[i] = HYDROGEN
+        w.life[i] = 0
+        w.moved[i] = 1
+        return true
+    } else if nm == BAKING_SODA {
+        // B9: HCl + NaHCO3 -> NaCl + CO2 + H2O
+        w.grid[j] = SALT
+        w.life[j] = 0
+        w.moved[j] = 1
+        w.grid[i] = WATER
+        w.life[i] = 0
+        w.moved[i] = 1
+        if !spawn_air_near(mut w, x, y, z, i, CO2, 0) { w.grid[i] = CO2 }
+        return true
+    } else if nm == MILK {
+        // B10: curdling
+        w.grid[j] = CHEESE
+        w.life[j] = 0
+        w.moved[j] = 1
+        w.grid[i] = WATER
+        w.life[i] = 0
+        w.moved[i] = 1
+        return true
+    } else if nm == SODIUM_ACETATE {
+        // B26: CH3COONa + HCl -> CH3COOH + NaCl
+        w.grid[j] = VINEGAR
+        w.life[j] = 0
+        w.moved[j] = 1
+        w.grid[i] = SALT
+        w.life[i] = 0
+        w.moved[i] = 1
+        return true
+    }
+    false
+}
+
+fn brine_react(mut w: World, x: i32, y: i32, z: i32, i: u64) -> bool {
+    let ww = w.w
+    let hh = w.h
+    let dd = w.d
+    let wwu = ww.to_u64()
+    let plane = (ww * hh).to_u64()
+    if x > 0 { if brine_nb(mut w, i - 1, i, x, y, z) { return true } }
+    if x < ww - 1 { if brine_nb(mut w, i + 1, i, x, y, z) { return true } }
+    if y > 0 { if brine_nb(mut w, i - wwu, i, x, y, z) { return true } }
+    if y < hh - 1 { if brine_nb(mut w, i + wwu, i, x, y, z) { return true } }
+    if z > 0 { if brine_nb(mut w, i - plane, i, x, y, z) { return true } }
+    if z < dd - 1 { if brine_nb(mut w, i + plane, i, x, y, z) { return true } }
+    false
+}
+
+fn brine_nb(mut w: World, j: u64, i: u64, x: i32, y: i32, z: i32) -> bool {
+    let nm = w.grid[j]
+    if nm == LAVA {
+        // C11 + C28: lava -> stone, brine -> salt + steam
+        w.grid[j] = STONE
+        w.life[j] = 0
+        w.moved[j] = 1
+        w.grid[i] = STEAM
+        w.life[i] = 70
+        w.moved[i] = 1
+        try_salt_near(mut w, x, y, z, i)
+        return true
+    } else if nm == FIRE {
+        // C28: evaporation (fire stays)
+        w.grid[i] = STEAM
+        w.life[i] = 70
+        w.moved[i] = 1
+        if !spawn_air_near(mut w, x, y, z, i, SALT, 0) { w.grid[i] = SALT }
+        return true
+    }
+    false
+}
+
+fn oil_react(mut w: World, x: i32, y: i32, z: i32, i: u64) -> bool {
+    // A7: Oil + Fire -> CO2 + Steam
+    if touches_hot(w, x, y, z, i) {
+        ignite(mut w, i, x, y, z, OIL)
+        return true
+    }
+    false
+}
+
+fn ice(mut w: World, x: i32, y: i32, z: i32, i: u64) {
+    let ww = w.w
+    let hh = w.h
+    let dd = w.d
+    let wwu = ww.to_u64()
+    let plane = (ww * hh).to_u64()
+    if x > 0 { if ice_nb(mut w, i - 1) { return } }
+    if x < ww - 1 { if ice_nb(mut w, i + 1) { return } }
+    if y > 0 { if ice_nb(mut w, i - wwu) { return } }
+    if y < hh - 1 { if ice_nb(mut w, i + wwu) { return } }
+    if z > 0 { if ice_nb(mut w, i - plane) { return } }
+    if z < dd - 1 { let _ = ice_nb(mut w, i + plane) }
+}
+
+fn ice_nb(mut w: World, j: u64) -> bool {
+    // C21: water freezes slowly next to ice
+    if w.grid[j] == WATER && (rand(mut w) & 255) == 0 {
+        w.grid[j] = ICE
+        w.life[j] = 0
+        w.moved[j] = 1
+        return true
+    }
+    false
+}
+
+// ---------------------------------------------------------------------------
+// Gases
+// ---------------------------------------------------------------------------
+
+fn gas(mut w: World, x: i32, y: i32, z: i32, i: u64, m: u8) {
+    if m == STEAM || m == SMOKE {
+        let l = w.life[i]
+        if l <= 1 {
+            if m == STEAM {
+                w.grid[i] = WATER
+            } else {
+                w.grid[i] = AIR
+            }
+            w.life[i] = 0
+            w.moved[i] = 1
+            return
+        }
+        w.life[i] = l - 1
+        if m == STEAM && (rand(mut w) & 15) == 0 {
+            if touches_condenser(w, x, y, z, i) {
+                w.grid[i] = WATER
+                w.life[i] = 0
+                w.moved[i] = 1
+                return
+            }
+        }
+    } else if (REACT[m] & 4) != 0 {
+        if gas_react(mut w, x, y, z, i, m) { return }
+    }
+    let ww = w.w
+    let hh = w.h
+    let dd = w.d
+    let wwu = ww.to_u64()
+    let plane = (ww * hh).to_u64()
+    let heavy = m == CO2 || m == CHLORINE || m == SULFUR_DIOXIDE
+    if heavy {
+        // Heavy gases sink slowly through air and lighter gases.
+        if (rand(mut w) & 1) == 0 { return }
+        if y > 0 {
+            let below = i - wwu
+            let bm = w.grid[below]
+            if bm == AIR || (CLASS[bm] == 3 && bm != CO2 && bm != CHLORINE && bm != SULFUR_DIOXIDE) {
+                swap_cells(mut w, i, below)
+                return
+            }
+        }
+        let start = (rand(mut w) & 3).to_i32()
+        if y > 0 {
+            let base = i - wwu
+            let k: i32 = 0
+            while k < 4 {
+                let d = (start + k) & 3
+                if d == 0 {
+                    if x < ww - 1 {
+                        let t = base + 1
+                        let tm = w.grid[t]
+                        if tm == AIR || (CLASS[tm] == 3 && tm != CO2 && tm != CHLORINE && tm != SULFUR_DIOXIDE) { swap_cells(mut w, i, t); return }
+                    }
+                } else if d == 1 {
+                    if x > 0 {
+                        let t = base - 1
+                        let tm = w.grid[t]
+                        if tm == AIR || (CLASS[tm] == 3 && tm != CO2 && tm != CHLORINE && tm != SULFUR_DIOXIDE) { swap_cells(mut w, i, t); return }
+                    }
+                } else if d == 2 {
+                    if z < dd - 1 {
+                        let t = base + plane
+                        let tm = w.grid[t]
+                        if tm == AIR || (CLASS[tm] == 3 && tm != CO2 && tm != CHLORINE && tm != SULFUR_DIOXIDE) { swap_cells(mut w, i, t); return }
+                    }
+                } else {
+                    if z > 0 {
+                        let t = base - plane
+                        let tm = w.grid[t]
+                        if tm == AIR || (CLASS[tm] == 3 && tm != CO2 && tm != CHLORINE && tm != SULFUR_DIOXIDE) { swap_cells(mut w, i, t); return }
+                    }
+                }
+                k += 1
+            }
+        }
+        let start2 = (rand(mut w) & 3).to_i32()
+        let k2: i32 = 0
+        while k2 < 4 {
+            let d = (start2 + k2) & 3
+            if d == 0 {
+                if x < ww - 1 {
+                    let t = i + 1
+                    if w.grid[t] == AIR { swap_cells(mut w, i, t); return }
+                }
+            } else if d == 1 {
+                if x > 0 {
+                    let t = i - 1
+                    if w.grid[t] == AIR { swap_cells(mut w, i, t); return }
+                }
+            } else if d == 2 {
+                if z < dd - 1 {
+                    let t = i + plane
+                    if w.grid[t] == AIR { swap_cells(mut w, i, t); return }
+                }
+            } else {
+                if z > 0 {
+                    let t = i - plane
+                    if w.grid[t] == AIR { swap_cells(mut w, i, t); return }
+                }
+            }
+            k2 += 1
+        }
+        return
+    }
+    if y < hh - 1 {
+        let above = i + wwu
+        let am = w.grid[above]
+        if am == AIR || CLASS[am] == 3 {
+            swap_cells(mut w, i, above)
+            return
+        }
+        if CLASS[am] == 2 && (rand(mut w) & 3) == 0 {
+            swap_cells(mut w, i, above)
+            return
+        }
+        let start = (rand(mut w) & 3).to_i32()
+        let k: i32 = 0
+        while k < 4 {
+            let d = (start + k) & 3
+            if d == 0 {
+                if x < ww - 1 {
+                    let t = above + 1
+                    let tm = w.grid[t]
+                    if tm == AIR || CLASS[tm] == 3 { swap_cells(mut w, i, t); return }
+                }
+            } else if d == 1 {
+                if x > 0 {
+                    let t = above - 1
+                    let tm = w.grid[t]
+                    if tm == AIR || CLASS[tm] == 3 { swap_cells(mut w, i, t); return }
+                }
+            } else if d == 2 {
+                if z < dd - 1 {
+                    let t = above + plane
+                    let tm = w.grid[t]
+                    if tm == AIR || CLASS[tm] == 3 { swap_cells(mut w, i, t); return }
+                }
+            } else {
+                if z > 0 {
+                    let t = above - plane
+                    let tm = w.grid[t]
+                    if tm == AIR || CLASS[tm] == 3 { swap_cells(mut w, i, t); return }
+                }
+            }
+            k += 1
+        }
+    }
+    let start2 = (rand(mut w) & 3).to_i32()
+    let k2: i32 = 0
+    while k2 < 4 {
+        let d = (start2 + k2) & 3
+        if d == 0 {
+            if x < ww - 1 {
+                let t = i + 1
+                if w.grid[t] == AIR { swap_cells(mut w, i, t); return }
+            }
+        } else if d == 1 {
+            if x > 0 {
+                let t = i - 1
+                if w.grid[t] == AIR { swap_cells(mut w, i, t); return }
+            }
+        } else if d == 2 {
+            if z < dd - 1 {
+                let t = i + plane
+                if w.grid[t] == AIR { swap_cells(mut w, i, t); return }
+            }
+        } else {
+            if z > 0 {
+                let t = i - plane
+                if w.grid[t] == AIR { swap_cells(mut w, i, t); return }
+            }
+        }
+        k2 += 1
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Fire and explosions
+// ---------------------------------------------------------------------------
+
+// Fire life byte: bit 7 = leaves ash, bit 6 = fuse, bit 5 = big fuse (TNT), low 5 bits = remaining life.
+fn fire(mut w: World, x: i32, y: i32, z: i32, i: u64) {
+    let raw = w.life[i]
+    if (raw & 0x40) != 0 {
+        let fl = raw & 0x1F
+        if fl <= 1 {
+            if (raw & 0x20) != 0 {
+                blast(mut w, x, y, z, 4 + (rand(mut w) & 1).to_i32(), 2)
+            } else {
+                blast(mut w, x, y, z, 2 + (rand(mut w) & 1).to_i32(), 0)
+            }
+            w.grid[i] = NITROGEN
+            w.life[i] = 0
+            w.moved[i] = 1
+            return
+        }
+        w.life[i] = (raw & 0x60) | (fl - 1)
+        w.moved[i] = 1
+        return
+    }
+    let ash = (raw & 0x80) != 0
+    if (raw & 0x10) != 0 {
+        // Fuel fire: bit4 fuel, bit3 emits steam, low 3 bits life. Products appear when it finishes.
+        let fl = raw & 0x07
+        if fl <= 1 {
+            if ash {
+                w.grid[i] = ASH
+                w.life[i] = 0
+                w.moved[i] = 1
+                let _ = spawn_product_near(mut w, x, y, z, i, CO2, 0)
+                if (raw & 0x08) != 0 {
+                    let _ = spawn_product_near(mut w, x, y, z, i, STEAM, 70)
+                }
+            } else {
+                w.grid[i] = CO2
+                w.life[i] = 0
+                w.moved[i] = 1
+                if (raw & 0x08) != 0 {
+                    let _ = spawn_product_near(mut w, x, y, z, i, STEAM, 70)
+                }
+            }
+            return
+        }
+        w.life[i] = (raw & 0xF8) | (fl - 1)
+        let ww = w.w
+        let hh = w.h
+        let dd = w.d
+        let wwu = ww.to_u64()
+        let plane = (ww * hh).to_u64()
+        if x > 0 { if fire_nb(mut w, i - 1, i, x - 1, y, z) { return } }
+        if x < ww - 1 { if fire_nb(mut w, i + 1, i, x + 1, y, z) { return } }
+        if y > 0 { if fire_nb(mut w, i - wwu, i, x, y - 1, z) { return } }
+        if y < hh - 1 { if fire_nb(mut w, i + wwu, i, x, y + 1, z) { return } }
+        if z > 0 { if fire_nb(mut w, i - plane, i, x, y, z - 1) { return } }
+        if z < dd - 1 { let _ = fire_nb(mut w, i + plane, i, x, y, z + 1) }
+        return
+    }
+    let l = raw & 0x0F
+    if l <= 1 {
+        if ash {
+            w.grid[i] = ASH
+            w.life[i] = 0
+        } else {
+            w.grid[i] = AIR
+            w.life[i] = 0
+        }
+        w.moved[i] = 1
+        return
+    }
+    w.life[i] = (raw & 0xF0) | (l - 1)
+    let ww = w.w
+    let hh = w.h
+    let dd = w.d
+    let wwu = ww.to_u64()
+    let plane = (ww * hh).to_u64()
+    if x > 0 { if fire_nb(mut w, i - 1, i, x - 1, y, z) { return } }
+    if x < ww - 1 { if fire_nb(mut w, i + 1, i, x + 1, y, z) { return } }
+    if y > 0 { if fire_nb(mut w, i - wwu, i, x, y - 1, z) { return } }
+    if y < hh - 1 { if fire_nb(mut w, i + wwu, i, x, y + 1, z) { return } }
+    if z > 0 { if fire_nb(mut w, i - plane, i, x, y, z - 1) { return } }
+    if z < dd - 1 { if fire_nb(mut w, i + plane, i, x, y, z + 1) { return } }
+    // A fire touching fuel or a heat-reactive neighbour stays; otherwise it flickers upward.
+    if fire_touches_fuel(w, x, y, z, i) || fire_touches_heat_target(w, x, y, z, i) { return }
+    if (rand(mut w) & 3) != 0 { return }
+    if y < hh - 1 {
+        let above = i + wwu
+        let am = w.grid[above]
+        if am == AIR || is_gas(am) {
+            swap_cells(mut w, i, above)
+            return
+        }
+        let start = (rand(mut w) & 3).to_i32()
+        let k: i32 = 0
+        while k < 4 {
+            let d = (start + k) & 3
+            if d == 0 {
+                if x < ww - 1 {
+                    let t = above + 1
+                    let tm = w.grid[t]
+                    if tm == AIR || is_gas(tm) { swap_cells(mut w, i, t); return }
+                }
+            } else if d == 1 {
+                if x > 0 {
+                    let t = above - 1
+                    let tm = w.grid[t]
+                    if tm == AIR || is_gas(tm) { swap_cells(mut w, i, t); return }
+                }
+            } else if d == 2 {
+                if z < dd - 1 {
+                    let t = above + plane
+                    let tm = w.grid[t]
+                    if tm == AIR || is_gas(tm) { swap_cells(mut w, i, t); return }
+                }
+            } else {
+                if z > 0 {
+                    let t = above - plane
+                    let tm = w.grid[t]
+                    if tm == AIR || is_gas(tm) { swap_cells(mut w, i, t); return }
+                }
+            }
+            k += 1
+        }
+    }
+    let start2 = (rand(mut w) & 3).to_i32()
+    let k2: i32 = 0
+    while k2 < 4 {
+        let d = (start2 + k2) & 3
+        if d == 0 {
+            if x < ww - 1 {
+                let t = i + 1
+                if w.grid[t] == AIR { swap_cells(mut w, i, t); return }
+            }
+        } else if d == 1 {
+            if x > 0 {
+                let t = i - 1
+                if w.grid[t] == AIR { swap_cells(mut w, i, t); return }
+            }
+        } else if d == 2 {
+            if z < dd - 1 {
+                let t = i + plane
+                if w.grid[t] == AIR { swap_cells(mut w, i, t); return }
+            }
+        } else {
+            if z > 0 {
+                let t = i - plane
+                if w.grid[t] == AIR { swap_cells(mut w, i, t); return }
+            }
+        }
+        k2 += 1
+    }
+}
+
+fn is_heat_target(m: u8) -> bool {
+    m == WATER || m == ICE || m == SNOW || m == CO2 || m == WET_SPONGE || m == CLAY || m == MUD || m == EGG || m == HYDROGEN_PEROXIDE || m == BRINE || m == AMMONIUM_CHLORIDE || m == COPPER
+}
+
+fn fire_touches_heat_target(w: World, x: i32, y: i32, z: i32, i: u64) -> bool {
+    let ww = w.w
+    let hh = w.h
+    let dd = w.d
+    let wwu = ww.to_u64()
+    let plane = (ww * hh).to_u64()
+    if x > 0 { if is_heat_target(w.grid[i - 1]) { return true } }
+    if x < ww - 1 { if is_heat_target(w.grid[i + 1]) { return true } }
+    if y > 0 { if is_heat_target(w.grid[i - wwu]) { return true } }
+    if y < hh - 1 { if is_heat_target(w.grid[i + wwu]) { return true } }
+    if z > 0 { if is_heat_target(w.grid[i - plane]) { return true } }
+    if z < dd - 1 { if is_heat_target(w.grid[i + plane]) { return true } }
+    false
+}
+
+fn fire_touches_fuel(w: World, x: i32, y: i32, z: i32, i: u64) -> bool {
+    let ww = w.w
+    let hh = w.h
+    let dd = w.d
+    let wwu = ww.to_u64()
+    let plane = (ww * hh).to_u64()
+    if x > 0 { if is_fuel(w.grid[i - 1]) { return true } }
+    if x < ww - 1 { if is_fuel(w.grid[i + 1]) { return true } }
+    if y > 0 { if is_fuel(w.grid[i - wwu]) { return true } }
+    if y < hh - 1 { if is_fuel(w.grid[i + wwu]) { return true } }
+    if z > 0 { if is_fuel(w.grid[i - plane]) { return true } }
+    if z < dd - 1 { if is_fuel(w.grid[i + plane]) { return true } }
+    false
+}
+
+// Returns true when the fire was extinguished by water/ice/snow/CO2.
+fn fire_nb(mut w: World, j: u64, i: u64, nx: i32, ny: i32, nz: i32) -> bool {
+    let nm = w.grid[j]
+    if nm == WATER {
+        // A21
+        w.grid[j] = STEAM
+        w.life[j] = 70
+        w.moved[j] = 1
+        w.grid[i] = AIR
+        w.life[i] = 0
+        w.moved[i] = 1
+        return true
+    } else if nm == ICE || nm == SNOW {
+        // A22
+        w.grid[j] = WATER
+        w.life[j] = 0
+        w.moved[j] = 1
+        w.grid[i] = AIR
+        w.life[i] = 0
+        w.moved[i] = 1
+        return true
+    } else if nm == CO2 {
+        // A20: CO2 smothers ordinary fire; burning fuel keeps its own flame until consumed.
+        if (w.life[i] & 0x10) == 0 {
+            w.grid[i] = AIR
+            w.life[i] = 0
+            w.moved[i] = 1
+            return true
+        }
+    } else if nm == OXYGEN {
+        // A19: oxygen feeds ordinary fire, longer life (cap 15)
+        if (w.life[i] & 0x10) == 0 {
+            let cur = w.life[i] & 0x0F
+            if cur < 15 {
+                let n = cur + 2
+                if n > 15 { n = 15 }
+                w.life[i] = (w.life[i] & 0xF0) | n
+            }
+        }
+    } else if is_fuel(nm) {
+        ignite(mut w, j, nx, ny, nz, nm)
+    }
+    false
+}

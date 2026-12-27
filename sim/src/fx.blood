@@ -1,0 +1,211 @@
+namespace sim;
+
+// Blood-owned effects simulation: detector, particle pool, emission, explosions, projection.
+// Mirrors web/src/effects/detector.js + particles.js + effects.js.
+
+pub const FX_CAP: u32 = 2048;
+pub const FX_STRIDE: u32 = 20;
+pub const FX_CAND_KEYS: u32 = 10;
+pub const FX_CAND_MAX: u32 = 96;
+pub const FX_MAX_CLUSTERS: u32 = 8;
+pub const FX_MAX_HEAT: u32 = 16;
+pub const FX_MAX_WAVES: u32 = 8;
+pub const FX_WAVE_STRIDE: u32 = 8;
+
+pub struct Fx {
+    arena_handle: u64,
+    particles_ptr: u32,
+    frame_ptr: u32,
+    stats_ptr: u32,
+    count: u32,
+    cap: u32,
+    rng: u32,
+    det_rng: u32,
+    fx_rng: u32,
+    prev: Vec<u8>,
+    has_prev: bool,
+    prev_fire: u32,
+    prev_gunpowder: u32,
+    prev_tnt: u32,
+    prev_hydrogen: u32,
+    bins: Vec<f32>,
+    bx_n: i32,
+    by_n: i32,
+    bz_n: i32,
+    cand_cells: Vec<i32>,
+    cand_n: Vec<u32>,
+    cand_seen: Vec<u32>,
+    hot: Vec<f32>,
+    hot_n: u32,
+    waves: Vec<f32>,
+    wave_n: u32,
+    acc: Vec<f32>,
+    explosions: Vec<f32>,
+    explosion_n: u32,
+    csx: Vec<f32>,
+    csy: Vec<f32>,
+    csz: Vec<f32>,
+    ccnt: Vec<u32>,
+    ckind: Vec<u8>,
+    trauma: f32,
+    flash: f32,
+    ca_pulse: f32,
+    flash_r: f32,
+    flash_g: f32,
+    flash_b: f32,
+    explosion_count: u32,
+    spawned: u32,
+    time: f32,
+    max_heat: u32,
+    max_waves: u32,
+    spawn_budget: u32,
+    rate_q16: u32,
+    heat_count: u32,
+    wave_count: u32,
+    width: u32,
+    height: u32,
+}
+
+pub fn new_fx(w: i32, h: i32, d: i32) -> Fx {
+    let n = (w * h * d).to_u64()
+    let bx_n = (w + 7) / 8
+    let by_n = (h + 7) / 8
+    let bz_n = (d + 7) / 8
+    let bin_floats = (bx_n * by_n * bz_n * 4).to_u64()
+    Fx {
+        arena_handle: 0,
+        particles_ptr: 0,
+        frame_ptr: 0,
+        stats_ptr: 0,
+        count: 0,
+        cap: FX_CAP,
+        rng: 0x9E3779B9,
+        det_rng: 0x1234567,
+        fx_rng: 0x51F15EED,
+        prev: std.Vec.zeroed_u8(n),
+        has_prev: false,
+        prev_fire: 0,
+        prev_gunpowder: 0,
+        prev_tnt: 0,
+        prev_hydrogen: 0,
+        bins: std.Vec.filled<f32>(bin_floats, 0.0),
+        bx_n,
+        by_n,
+        bz_n,
+        cand_cells: std.Vec.filled<i32>((FX_CAND_KEYS * FX_CAND_MAX).to_u64(), 0i32),
+        cand_n: std.Vec.filled<u32>(FX_CAND_KEYS.to_u64(), 0u32),
+        cand_seen: std.Vec.filled<u32>(FX_CAND_KEYS.to_u64(), 0u32),
+        hot: std.Vec.filled<f32>((FX_MAX_HEAT * 4).to_u64(), 0.0),
+        hot_n: 0,
+        waves: std.Vec.filled<f32>((FX_MAX_WAVES * FX_WAVE_STRIDE).to_u64(), 0.0),
+        wave_n: 0,
+        acc: std.Vec.filled<f32>(FX_CAND_KEYS.to_u64(), 0.0),
+        explosions: std.Vec.filled<f32>((FX_MAX_CLUSTERS * 5).to_u64(), 0.0),
+        explosion_n: 0,
+        csx: std.Vec.filled<f32>(FX_MAX_CLUSTERS.to_u64(), 0.0),
+        csy: std.Vec.filled<f32>(FX_MAX_CLUSTERS.to_u64(), 0.0),
+        csz: std.Vec.filled<f32>(FX_MAX_CLUSTERS.to_u64(), 0.0),
+        ccnt: std.Vec.filled<u32>(FX_MAX_CLUSTERS.to_u64(), 0u32),
+        ckind: std.Vec.zeroed_u8(FX_MAX_CLUSTERS.to_u64()),
+        trauma: 0.0,
+        flash: 0.0,
+        ca_pulse: 0.0,
+        flash_r: 1.0,
+        flash_g: 0.86,
+        flash_b: 0.66,
+        explosion_count: 0,
+        spawned: 0,
+        time: 0.0,
+        max_heat: FX_MAX_HEAT,
+        max_waves: FX_MAX_WAVES,
+        spawn_budget: 64,
+        rate_q16: 65536,
+        heat_count: 0,
+        wave_count: 0,
+        width: 1,
+        height: 1,
+    }
+}
+
+pub fn fx_ensure(mut w: World) {
+    if w.fx.arena_handle != 0 { return }
+    let arena = std.arena.SlabArena.with_min_bytes(170000)
+    let particles_ptr = arena.alloc_bytes((FX_CAP * FX_STRIDE * 4).to_u64(), 16).to_u32()
+    let frame_ptr = arena.alloc_bytes(128 * 4, 16).to_u32()
+    let stats_ptr = arena.alloc_bytes(8 * 4, 16).to_u32()
+    w.fx.arena_handle = std.hot.box_new<std.arena.SlabArena>(move arena)
+    w.fx.particles_ptr = particles_ptr
+    w.fx.frame_ptr = frame_ptr
+    w.fx.stats_ptr = stats_ptr
+}
+
+pub fn fx_reset_w(mut w: World) {
+    w.fx.count = 0
+    w.fx.has_prev = false
+    w.fx.prev_fire = 0
+    w.fx.prev_gunpowder = 0
+    w.fx.prev_tnt = 0
+    w.fx.prev_hydrogen = 0
+    w.fx.wave_n = 0
+    w.fx.hot_n = 0
+    w.fx.explosion_n = 0
+    w.fx.trauma = 0.0
+    w.fx.flash = 0.0
+    w.fx.ca_pulse = 0.0
+    w.fx.flash_r = 1.0
+    w.fx.flash_g = 0.86
+    w.fx.flash_b = 0.66
+    w.fx.explosion_count = 0
+    w.fx.spawned = 0
+    w.fx.heat_count = 0
+    w.fx.wave_count = 0
+    w.fx.rng = 0x9E3779B9
+    w.fx.det_rng = 0x1234567
+    w.fx.fx_rng = 0x51F15EED
+    let acc = w.fx.acc.view_of_mut()
+    let k: u64 = 0
+    while k < FX_CAND_KEYS.to_u64() {
+        acc[k] = 0.0
+        k += 1
+    }
+    let prev = w.fx.prev.view_of_mut()
+    let i: u64 = 0
+    while i < w.n {
+        prev[i] = 0
+        i += 1
+    }
+}
+
+pub fn fx_write_stats(w: World) needs { std.Unsafe } {
+    provide { std.Unsafe } {
+        let p = std.ffi.MutPtr.from_raw<u32>(w.fx.stats_ptr.to_u64())
+        p.write_at(0, w.fx.count)
+        p.write_at(1, w.fx.heat_count)
+        p.write_at(2, w.fx.wave_count)
+        p.write_at(3, w.fx.explosion_count)
+        p.write_at(4, std.f32.to_bits(w.fx.trauma))
+        p.write_at(5, std.f32.to_bits(w.fx.flash))
+        p.write_at(6, std.f32.to_bits(w.fx.ca_pulse))
+        p.write_at(7, 0u32)
+    }
+}
+
+@export("fx_reset")
+pub fn fx_reset(handle: u64) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w => fx_reset_w(mut w); fx_write_stats(w); 0u32 })
+}
+
+@export("fx_particles_ptr")
+pub fn fx_particles_ptr(handle: u64) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w => w.fx.particles_ptr })
+}
+
+@export("fx_frame_ptr")
+pub fn fx_frame_ptr(handle: u64) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w => w.fx.frame_ptr })
+}
+
+@export("fx_stats_ptr")
+pub fn fx_stats_ptr(handle: u64) -> u32 {
+    std.hot.with_box_mut<World, u32>(handle, { w => w.fx.stats_ptr })
+}

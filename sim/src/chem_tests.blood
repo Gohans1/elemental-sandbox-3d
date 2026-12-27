@@ -1,0 +1,892 @@
+namespace sim;
+
+// Accurate chemistry tests (docs/CHEMISTRY_ACCURATE.md). Small worlds keep the VM engine inside its per-test byte budget.
+fn cworld(seed: u32) -> World {
+    new_world_sized(seed, 16, 12, 16)
+}
+
+fn csmall(seed: u32) -> World {
+    new_world_sized(seed, 10, 8, 10)
+}
+
+fn crun(mut w: World, n: u32) {
+    let i: u32 = 0
+    while i < n {
+        step_once(mut w)
+        i += 1
+    }
+}
+
+fn ccell(w: World, x: i32, y: i32, z: i32) -> u32 {
+    get_cell_w(w, x, y, z)
+}
+
+fn cput(mut w: World, x: i32, y: i32, z: i32, m: u8) {
+    let _ = set_cell_w(mut w, x, y, z, m.to_u32())
+}
+
+fn cfloor(mut w: World) {
+    let _ = fill_box(mut w, 0, 0, 0, w.w - 1, 0, w.d - 1, WALL.to_u32(), 0)
+}
+
+// Walls around the interior box [x0..x1] x [y0..y1] x [z0..z1]; the interior stays air.
+fn cbox(mut w: World, x0: i32, y0: i32, z0: i32, x1: i32, y1: i32, z1: i32) {
+    let _ = fill_box(mut w, x0 - 1, y0 - 1, z0 - 1, x1 + 1, y0 - 1, z1 + 1, WALL.to_u32(), 0)
+    let _ = fill_box(mut w, x0 - 1, y1 + 1, z0 - 1, x1 + 1, y1 + 1, z1 + 1, WALL.to_u32(), 0)
+    let _ = fill_box(mut w, x0 - 1, y0, z0 - 1, x0 - 1, y1, z1 + 1, WALL.to_u32(), 0)
+    let _ = fill_box(mut w, x1 + 1, y0, z0 - 1, x1 + 1, y1, z1 + 1, WALL.to_u32(), 0)
+    let _ = fill_box(mut w, x0, y0, z0 - 1, x1, y1, z0 - 1, WALL.to_u32(), 0)
+    let _ = fill_box(mut w, x0, y0, z1 + 1, x1, y1, z1 + 1, WALL.to_u32(), 0)
+}
+
+// Sealed 1x2x1 pocket: (x,y,z) and (x,y+1,z).
+fn cpocket(mut w: World, x: i32, y: i32, z: i32) {
+    cbox(mut w, x, y, z, x, y + 1, z)
+}
+
+// 2x2x1 pocket: bottom (x,y,z), top (x,y+1,z), plus one air cell at (x+1,y,z) for gas products.
+fn cpair(mut w: World, x: i32, y: i32, z: i32) {
+    cbox(mut w, x, y, z, x + 1, y + 1, z)
+}
+
+fn ccount(w: World, m: u8) -> u32 {
+    count_mat(w, m.to_u32())
+}
+
+// ---------------------------------------------------------------------------
+// A. Combustion and explosions
+// ---------------------------------------------------------------------------
+
+test "A9 A10 A16: wood, coal, charcoal, paper, cloth and leaves burn to ash" {
+    let w = cworld(101)
+    cpocket(mut w, 2, 2, 8)
+    cpocket(mut w, 4, 2, 8)
+    cpocket(mut w, 6, 2, 8)
+    cpocket(mut w, 8, 2, 8)
+    cpocket(mut w, 10, 2, 8)
+    cpocket(mut w, 12, 2, 8)
+    cput(mut w, 2, 2, 8, WOOD)
+    cput(mut w, 4, 2, 8, COAL)
+    cput(mut w, 6, 2, 8, CHARCOAL)
+    cput(mut w, 8, 2, 8, PAPER)
+    cput(mut w, 10, 2, 8, CLOTH)
+    cput(mut w, 12, 2, 8, LEAVES)
+    cput(mut w, 2, 3, 8, FIRE)
+    cput(mut w, 4, 3, 8, FIRE)
+    cput(mut w, 6, 3, 8, FIRE)
+    cput(mut w, 8, 3, 8, FIRE)
+    cput(mut w, 10, 3, 8, FIRE)
+    cput(mut w, 12, 3, 8, FIRE)
+    crun(mut w, 60)
+    assert ccount(w, WOOD) == 0
+    assert ccount(w, COAL) == 0
+    assert ccount(w, CHARCOAL) == 0
+    assert ccount(w, PAPER) == 0
+    assert ccount(w, CLOTH) == 0
+    assert ccount(w, LEAVES) == 0
+    assert ccount(w, ASH) == 6
+}
+
+test "A16: plastic and rubber burn to CO2 + steam + ash" {
+    let w = cworld(102)
+    cfloor(mut w)
+    cput(mut w, 4, 1, 8, PLASTIC)
+    cput(mut w, 8, 1, 8, RUBBER)
+    cput(mut w, 4, 2, 8, FIRE)
+    cput(mut w, 8, 2, 8, FIRE)
+    crun(mut w, 30)
+    assert ccount(w, PLASTIC) == 0
+    assert ccount(w, RUBBER) == 0
+    assert ccount(w, ASH) == 2
+    assert ccount(w, CO2) >= 1
+    assert ccount(w, STEAM) >= 1
+}
+
+test "A5 A6 A7 A8 A17: oil, alcohol, gasoline, wax, liquid wax and sugar burn to CO2 + steam, no ash" {
+    let w = cworld(103)
+    cfloor(mut w)
+    cput(mut w, 2, 1, 8, OIL)
+    cput(mut w, 4, 1, 8, ALCOHOL)
+    cput(mut w, 6, 1, 8, GASOLINE)
+    cput(mut w, 8, 1, 8, WAX)
+    cput(mut w, 10, 1, 8, LIQUID_WAX)
+    cput(mut w, 12, 1, 8, SUGAR)
+    cput(mut w, 2, 2, 8, FIRE)
+    cput(mut w, 4, 2, 8, FIRE)
+    cput(mut w, 6, 2, 8, FIRE)
+    cput(mut w, 8, 2, 8, FIRE)
+    cput(mut w, 10, 2, 8, FIRE)
+    cput(mut w, 12, 2, 8, FIRE)
+    crun(mut w, 30)
+    assert ccount(w, OIL) == 0
+    assert ccount(w, ALCOHOL) == 0
+    assert ccount(w, GASOLINE) == 0
+    assert ccount(w, WAX) == 0
+    assert ccount(w, LIQUID_WAX) == 0
+    assert ccount(w, SUGAR) == 0
+    assert ccount(w, ASH) == 0
+    assert ccount(w, CO2) >= 1
+    assert ccount(w, STEAM) >= 1
+}
+
+test "A18: honey and syrup burn to CO2 + steam + ash" {
+    let w = cworld(104)
+    cfloor(mut w)
+    cput(mut w, 4, 1, 8, HONEY)
+    cput(mut w, 8, 1, 8, SYRUP)
+    cput(mut w, 4, 2, 8, FIRE)
+    cput(mut w, 8, 2, 8, FIRE)
+    crun(mut w, 30)
+    assert ccount(w, HONEY) == 0
+    assert ccount(w, SYRUP) == 0
+    assert ccount(w, ASH) == 2
+    assert ccount(w, CO2) >= 1
+    assert ccount(w, STEAM) >= 1
+}
+
+test "A1 A2: hydrogen + fire -> steam; hydrogen + oxygen + fire -> steam blast" {
+    let a = cworld(105)
+    cpocket(mut a, 8, 2, 8)
+    cput(mut a, 8, 2, 8, HYDROGEN)
+    cput(mut a, 8, 3, 8, FIRE)
+    crun(mut a, 1)
+    assert ccount(a, HYDROGEN) == 0
+    assert ccount(a, STEAM) >= 1
+    let b = cworld(105)
+    cpair(mut b, 8, 2, 8)
+    cput(mut b, 8, 2, 8, HYDROGEN)
+    cput(mut b, 9, 2, 8, OXYGEN)
+    cput(mut b, 8, 3, 8, FIRE)
+    crun(mut b, 1)
+    assert ccount(b, HYDROGEN) == 0
+    assert ccount(b, STEAM) >= 1
+}
+
+test "A3 A4 A11: methane -> CO2 + steam, CO -> CO2, sulfur -> SO2" {
+    let w = cworld(106)
+    cfloor(mut w)
+    cput(mut w, 4, 1, 8, METHANE)
+    cput(mut w, 8, 1, 8, CARBON_MONOXIDE)
+    cput(mut w, 12, 1, 8, SULFUR)
+    cput(mut w, 4, 2, 8, FIRE)
+    cput(mut w, 8, 2, 8, FIRE)
+    cput(mut w, 12, 2, 8, FIRE)
+    crun(mut w, 2)
+    assert ccount(w, METHANE) == 0
+    assert ccount(w, CARBON_MONOXIDE) == 0
+    assert ccount(w, SULFUR) == 0
+    assert ccount(w, CO2) >= 2
+    assert ccount(w, STEAM) >= 1
+    assert ccount(w, SULFUR_DIOXIDE) >= 1
+}
+
+test "A12 A15: magnesium -> MgO + fire; thermite -> molten iron + slag" {
+    let w = cworld(107)
+    cfloor(mut w)
+    cput(mut w, 4, 1, 8, MAGNESIUM)
+    cput(mut w, 4, 2, 8, FIRE)
+    cput(mut w, 10, 1, 8, THERMITE)
+    cput(mut w, 10, 2, 8, FIRE)
+    crun(mut w, 1)
+    assert ccount(w, MAGNESIUM) == 0
+    assert ccount(w, MAGNESIUM_OXIDE) >= 1
+    assert ccount(w, FIRE) >= 1
+    assert ccount(w, THERMITE) == 0
+    assert ccount(w, MOLTEN_IRON) >= 1
+    assert ccount(w, SLAG) >= 1
+}
+
+test "A13: gunpowder + fire -> nitrogen + CO2 + potassium sulfide" {
+    let w = cworld(108)
+    cfloor(mut w)
+    let _ = fill_box(mut w, 5, 1, 5, 10, 3, 10, GUNPOWDER.to_u32(), 0)
+    cput(mut w, 8, 4, 8, FIRE)
+    crun(mut w, 25)
+    assert ccount(w, GUNPOWDER) == 0
+    assert ccount(w, NITROGEN) > 0
+    assert ccount(w, CO2) > 0
+    assert ccount(w, POTASSIUM_SULFIDE) > 0
+}
+
+test "A14: TNT + fire -> nitrogen + steam + carbon monoxide + ash" {
+    let w = cworld(109)
+    cfloor(mut w)
+    cput(mut w, 8, 1, 8, TNT)
+    cput(mut w, 8, 2, 8, FIRE)
+    crun(mut w, 25)
+    assert ccount(w, TNT) == 0
+    assert ccount(w, NITROGEN) > 0
+    assert ccount(w, STEAM) > 0
+    assert ccount(w, CARBON_MONOXIDE) > 0
+    assert ccount(w, ASH) > 0
+}
+
+test "A16: flour dust explodes to CO2 + steam + ash" {
+    let w = cworld(110)
+    cfloor(mut w)
+    cput(mut w, 8, 1, 8, FLOUR)
+    cput(mut w, 8, 2, 8, FIRE)
+    crun(mut w, 1)
+    assert ccount(w, FLOUR) == 0
+    assert ccount(w, CO2) > 0
+    assert ccount(w, STEAM) > 0
+    assert ccount(w, ASH) > 0
+}
+
+test "A19 A20: oxygen feeds fire, CO2 smothers it" {
+    let a = cworld(111)
+    cpocket(mut a, 8, 2, 8)
+    cput(mut a, 8, 2, 8, FIRE)
+    cput(mut a, 8, 3, 8, OXYGEN)
+    crun(mut a, 30)
+    assert ccount(a, FIRE) >= 1
+    let b = cworld(111)
+    cpocket(mut b, 8, 2, 8)
+    cput(mut b, 8, 2, 8, FIRE)
+    cput(mut b, 8, 3, 8, CO2)
+    crun(mut b, 1)
+    assert ccount(b, FIRE) == 0
+    assert ccount(b, CO2) >= 1
+}
+
+test "A21 A22: water + fire -> steam; ice/snow + fire -> water" {
+    let a = cworld(112)
+    cpocket(mut a, 8, 2, 8)
+    cput(mut a, 8, 2, 8, WATER)
+    cput(mut a, 8, 3, 8, FIRE)
+    crun(mut a, 1)
+    assert ccount(a, WATER) == 0
+    assert ccount(a, STEAM) >= 1
+    assert ccount(a, FIRE) == 0
+    let b = cworld(112)
+    cpocket(mut b, 4, 2, 8)
+    cpocket(mut b, 8, 2, 8)
+    cput(mut b, 4, 2, 8, ICE)
+    cput(mut b, 4, 3, 8, FIRE)
+    cput(mut b, 8, 2, 8, SNOW)
+    cput(mut b, 8, 3, 8, FIRE)
+    crun(mut b, 1)
+    assert ccount(b, ICE) == 0
+    assert ccount(b, SNOW) == 0
+    assert ccount(b, WATER) >= 2
+}
+
+// ---------------------------------------------------------------------------
+// B. Acid, base, salts and gases
+// ---------------------------------------------------------------------------
+
+test "B1 B3 B4: acid + lye/limestone/quicklime" {
+    let w = cworld(120)
+    cpair(mut w, 2, 2, 8)
+    cpair(mut w, 6, 2, 8)
+    cpair(mut w, 10, 2, 8)
+    cput(mut w, 2, 2, 8, LYE)
+    cput(mut w, 2, 3, 8, ACID)
+    cput(mut w, 6, 2, 8, LIMESTONE)
+    cput(mut w, 6, 3, 8, ACID)
+    cput(mut w, 10, 2, 8, QUICKLIME)
+    cput(mut w, 10, 3, 8, ACID)
+    crun(mut w, 1)
+    assert ccount(w, LYE) == 0
+    assert ccount(w, LIMESTONE) == 0
+    assert ccount(w, QUICKLIME) == 0
+    assert ccount(w, SALT) >= 1
+    assert ccount(w, CALCIUM_CHLORIDE) >= 2
+    assert ccount(w, CO2) >= 1
+    assert ccount(w, WATER) >= 3
+}
+
+test "B2 B5 B6: acid + KOH/slaked lime/bleach" {
+    let w = cworld(121)
+    cpair(mut w, 2, 2, 8)
+    cpair(mut w, 6, 2, 8)
+    cpair(mut w, 10, 2, 8)
+    cput(mut w, 2, 2, 8, POTASSIUM_HYDROXIDE)
+    cput(mut w, 2, 3, 8, ACID)
+    cput(mut w, 6, 2, 8, SLAKED_LIME)
+    cput(mut w, 6, 3, 8, ACID)
+    cput(mut w, 10, 2, 8, BLEACH)
+    cput(mut w, 10, 3, 8, ACID)
+    crun(mut w, 1)
+    assert ccount(w, POTASSIUM_HYDROXIDE) == 0
+    assert ccount(w, SLAKED_LIME) == 0
+    assert ccount(w, BLEACH) == 0
+    assert ccount(w, SALT) >= 2
+    assert ccount(w, CALCIUM_CHLORIDE) >= 1
+    assert ccount(w, CHLORINE) >= 1
+    assert ccount(w, WATER) >= 3
+}
+
+test "B7 B8 B9: acid + ammonia/iron/baking soda" {
+    let w = cworld(122)
+    cpair(mut w, 2, 2, 8)
+    cpair(mut w, 6, 2, 8)
+    cpair(mut w, 10, 2, 8)
+    cput(mut w, 2, 2, 8, AMMONIA)
+    cput(mut w, 2, 3, 8, ACID)
+    cput(mut w, 6, 2, 8, IRON)
+    cput(mut w, 6, 3, 8, ACID)
+    cput(mut w, 10, 2, 8, BAKING_SODA)
+    cput(mut w, 10, 3, 8, ACID)
+    crun(mut w, 1)
+    assert ccount(w, AMMONIA) == 0
+    assert ccount(w, AMMONIUM_CHLORIDE) >= 1
+    assert ccount(w, IRON) == 0
+    assert ccount(w, IRON_CHLORIDE) >= 1
+    assert ccount(w, HYDROGEN) >= 1
+    assert ccount(w, BAKING_SODA) == 0
+    assert ccount(w, SALT) >= 1
+    assert ccount(w, CO2) >= 1
+    assert ccount(w, WATER) >= 1
+}
+
+test "B10 C36: acid, vinegar and lemon juice curdle milk -> cheese + water" {
+    let w = cworld(123)
+    cpair(mut w, 2, 2, 8)
+    cpair(mut w, 6, 2, 8)
+    cpair(mut w, 10, 2, 8)
+    cput(mut w, 2, 2, 8, MILK)
+    cput(mut w, 2, 3, 8, ACID)
+    cput(mut w, 6, 2, 8, MILK)
+    cput(mut w, 6, 3, 8, VINEGAR)
+    cput(mut w, 10, 2, 8, MILK)
+    cput(mut w, 10, 3, 8, LEMON_JUICE)
+    crun(mut w, 1)
+    assert ccount(w, MILK) == 0
+    assert ccount(w, ACID) == 0
+    assert ccount(w, VINEGAR) == 0
+    assert ccount(w, LEMON_JUICE) == 0
+    assert ccount(w, CHEESE) == 3
+    assert ccount(w, WATER) == 3
+}
+
+test "B11 B12: vinegar/lemon juice + baking soda -> sodium salts + CO2 + water" {
+    let w = cworld(124)
+    cpair(mut w, 2, 2, 8)
+    cpair(mut w, 6, 2, 8)
+    cput(mut w, 2, 2, 8, BAKING_SODA)
+    cput(mut w, 2, 3, 8, VINEGAR)
+    cput(mut w, 6, 2, 8, BAKING_SODA)
+    cput(mut w, 6, 3, 8, LEMON_JUICE)
+    crun(mut w, 1)
+    assert ccount(w, VINEGAR) == 0
+    assert ccount(w, LEMON_JUICE) == 0
+    assert ccount(w, BAKING_SODA) == 0
+    assert ccount(w, SODIUM_ACETATE) >= 1
+    assert ccount(w, SODIUM_CITRATE) >= 1
+    assert ccount(w, CO2) >= 2
+    assert ccount(w, WATER) >= 2
+}
+
+test "B13 B14 B15: bleach + ammonia/peroxide; peroxide + heat" {
+    let w = cworld(125)
+    cpair(mut w, 2, 2, 8)
+    cpair(mut w, 6, 2, 8)
+    cpair(mut w, 10, 2, 8)
+    cput(mut w, 2, 2, 8, BLEACH)
+    cput(mut w, 2, 3, 8, AMMONIA)
+    cput(mut w, 6, 2, 8, BLEACH)
+    cput(mut w, 6, 3, 8, HYDROGEN_PEROXIDE)
+    cput(mut w, 10, 2, 8, HYDROGEN_PEROXIDE)
+    cput(mut w, 10, 3, 8, FIRE)
+    crun(mut w, 1)
+    assert ccount(w, AMMONIA) == 0
+    assert ccount(w, CHLORAMINE) >= 1
+    assert ccount(w, LYE) >= 1
+    assert ccount(w, HYDROGEN_PEROXIDE) == 0
+    assert ccount(w, SALT) >= 1
+    assert ccount(w, OXYGEN) >= 2
+    assert ccount(w, WATER) + ccount(w, STEAM) >= 2
+}
+
+test "B16 B17 B18: hydrogen chloride + water/ammonia/lye" {
+    let w = cworld(126)
+    cpair(mut w, 2, 2, 8)
+    cpair(mut w, 6, 2, 8)
+    cpair(mut w, 10, 2, 8)
+    cput(mut w, 2, 2, 8, WATER)
+    cput(mut w, 2, 3, 8, HYDROGEN_CHLORIDE)
+    cput(mut w, 6, 2, 8, AMMONIA)
+    cput(mut w, 6, 3, 8, HYDROGEN_CHLORIDE)
+    cput(mut w, 10, 2, 8, LYE)
+    cput(mut w, 10, 3, 8, HYDROGEN_CHLORIDE)
+    crun(mut w, 1)
+    assert ccount(w, HYDROGEN_CHLORIDE) == 0
+    assert ccount(w, ACID) >= 1
+    assert ccount(w, AMMONIA) == 0
+    assert ccount(w, AMMONIUM_CHLORIDE) >= 1
+    assert ccount(w, LYE) == 0
+    assert ccount(w, SALT) >= 1
+    assert ccount(w, WATER) >= 2
+}
+
+test "B19 B20 B21: hydrogen chloride + limestone/bleach/iron" {
+    let w = cworld(127)
+    cpair(mut w, 2, 2, 8)
+    cpair(mut w, 6, 2, 8)
+    cpair(mut w, 10, 2, 8)
+    cput(mut w, 2, 2, 8, LIMESTONE)
+    cput(mut w, 2, 3, 8, HYDROGEN_CHLORIDE)
+    cput(mut w, 6, 2, 8, BLEACH)
+    cput(mut w, 6, 3, 8, HYDROGEN_CHLORIDE)
+    cput(mut w, 10, 2, 8, IRON)
+    cput(mut w, 10, 3, 8, HYDROGEN_CHLORIDE)
+    crun(mut w, 1)
+    assert ccount(w, HYDROGEN_CHLORIDE) == 0
+    assert ccount(w, LIMESTONE) == 0
+    assert ccount(w, BLEACH) == 0
+    assert ccount(w, IRON) == 0
+    assert ccount(w, CALCIUM_CHLORIDE) >= 1
+    assert ccount(w, IRON_CHLORIDE) >= 1
+    assert ccount(w, CHLORINE) >= 1
+    assert ccount(w, SALT) >= 1
+    assert ccount(w, CO2) >= 1
+    assert ccount(w, HYDROGEN) >= 1
+    assert ccount(w, WATER) >= 2
+}
+
+test "B22 B23 B24: hydrogen chloride + baking soda/quicklime/slaked lime" {
+    let w = cworld(128)
+    cpair(mut w, 2, 2, 8)
+    cpair(mut w, 6, 2, 8)
+    cpair(mut w, 10, 2, 8)
+    cput(mut w, 2, 2, 8, BAKING_SODA)
+    cput(mut w, 2, 3, 8, HYDROGEN_CHLORIDE)
+    cput(mut w, 6, 2, 8, QUICKLIME)
+    cput(mut w, 6, 3, 8, HYDROGEN_CHLORIDE)
+    cput(mut w, 10, 2, 8, SLAKED_LIME)
+    cput(mut w, 10, 3, 8, HYDROGEN_CHLORIDE)
+    crun(mut w, 1)
+    assert ccount(w, HYDROGEN_CHLORIDE) == 0
+    assert ccount(w, BAKING_SODA) == 0
+    assert ccount(w, QUICKLIME) == 0
+    assert ccount(w, SLAKED_LIME) == 0
+    assert ccount(w, SALT) >= 1
+    assert ccount(w, CALCIUM_CHLORIDE) >= 2
+    assert ccount(w, CO2) >= 1
+    assert ccount(w, WATER) >= 3
+}
+
+test "B25: ammonium chloride + heat -> ammonia + hydrogen chloride" {
+    let w = cworld(129)
+    cfloor(mut w)
+    cput(mut w, 8, 1, 8, AMMONIUM_CHLORIDE)
+    cput(mut w, 8, 2, 8, FIRE)
+    crun(mut w, 1)
+    assert ccount(w, AMMONIUM_CHLORIDE) == 0
+    assert ccount(w, AMMONIA) >= 1
+    assert ccount(w, HYDROGEN_CHLORIDE) >= 1
+}
+
+test "B26: sodium acetate + acid -> vinegar + salt" {
+    let w = cworld(130)
+    cpair(mut w, 8, 2, 8)
+    cput(mut w, 8, 2, 8, SODIUM_ACETATE)
+    cput(mut w, 8, 3, 8, ACID)
+    crun(mut w, 1)
+    assert ccount(w, SODIUM_ACETATE) == 0
+    assert ccount(w, ACID) == 0
+    assert ccount(w, VINEGAR) >= 1
+    assert ccount(w, SALT) >= 1
+}
+
+test "B27 B28: chlorine + hydrogen + fire -> HCl; chlorine + sodium -> salt" {
+    let a = cworld(131)
+    cpair(mut a, 8, 2, 8)
+    cput(mut a, 8, 2, 8, HYDROGEN)
+    cput(mut a, 9, 2, 8, CHLORINE)
+    cput(mut a, 8, 3, 8, FIRE)
+    crun(mut a, 1)
+    assert ccount(a, HYDROGEN) == 0
+    assert ccount(a, CHLORINE) == 0
+    assert ccount(a, HYDROGEN_CHLORIDE) >= 2
+    let b = cworld(131)
+    cpair(mut b, 8, 2, 8)
+    cput(mut b, 8, 2, 8, SODIUM)
+    cput(mut b, 9, 2, 8, CHLORINE)
+    crun(mut b, 1)
+    assert ccount(b, SODIUM) == 0
+    assert ccount(b, CHLORINE) == 0
+    assert ccount(b, SALT) >= 2
+}
+
+test "B29 B30 C7: SO2 + water is inert; CO2 + slaked lime -> limestone + water" {
+    let a = cworld(132)
+    cpair(mut a, 4, 2, 8)
+    cput(mut a, 4, 2, 8, WATER)
+    cput(mut a, 4, 3, 8, SULFUR_DIOXIDE)
+    crun(mut a, 20)
+    assert ccount(a, SULFUR_DIOXIDE) == 1
+    assert ccount(a, WATER) == 1
+    assert ccount(a, ACID) == 0
+    let b = cworld(132)
+    cpair(mut b, 8, 2, 8)
+    cput(mut b, 8, 2, 8, SLAKED_LIME)
+    cput(mut b, 8, 3, 8, CO2)
+    crun(mut b, 1)
+    assert ccount(b, SLAKED_LIME) == 0
+    assert ccount(b, CO2) == 0
+    assert ccount(b, LIMESTONE) >= 1
+    assert ccount(b, WATER) >= 1
+}
+
+// ---------------------------------------------------------------------------
+// C. Metals, minerals, water and phase changes
+// ---------------------------------------------------------------------------
+
+test "C1 C2: iron + water -> rust; copper + oxygen + fire -> copper oxide" {
+    let a = csmall(140)
+    cpocket(mut a, 4, 2, 4)
+    cput(mut a, 4, 2, 4, IRON)
+    cput(mut a, 4, 3, 4, WATER)
+    crun(mut a, 300)
+    assert ccount(a, IRON) == 0
+    assert ccount(a, RUST) >= 1
+    let b = cworld(140)
+    cpair(mut b, 8, 2, 8)
+    cput(mut b, 8, 2, 8, COPPER)
+    cput(mut b, 9, 2, 8, OXYGEN)
+    cput(mut b, 8, 3, 8, FIRE)
+    crun(mut b, 1)
+    assert ccount(b, COPPER) == 0
+    assert ccount(b, COPPER_OXIDE) >= 1
+}
+
+test "C3 C4 C5: sodium/potassium/calcium + water" {
+    let w = cworld(141)
+    cpair(mut w, 2, 2, 8)
+    cpair(mut w, 6, 2, 8)
+    cpair(mut w, 10, 2, 8)
+    cput(mut w, 2, 2, 8, SODIUM)
+    cput(mut w, 2, 3, 8, WATER)
+    cput(mut w, 6, 2, 8, POTASSIUM)
+    cput(mut w, 6, 3, 8, WATER)
+    cput(mut w, 10, 2, 8, CALCIUM)
+    cput(mut w, 10, 3, 8, WATER)
+    crun(mut w, 1)
+    assert ccount(w, SODIUM) == 0
+    assert ccount(w, POTASSIUM) == 0
+    assert ccount(w, CALCIUM) == 0
+    assert ccount(w, LYE) >= 1
+    assert ccount(w, POTASSIUM_HYDROXIDE) >= 1
+    assert ccount(w, SLAKED_LIME) >= 1
+    assert ccount(w, HYDROGEN) >= 3
+    assert ccount(w, FIRE) >= 1
+}
+
+test "C6: quicklime + water -> slaked lime + fire" {
+    let w = cworld(142)
+    cpair(mut w, 8, 2, 8)
+    cput(mut w, 8, 2, 8, QUICKLIME)
+    cput(mut w, 8, 3, 8, WATER)
+    crun(mut w, 1)
+    assert ccount(w, QUICKLIME) == 0
+    assert ccount(w, SLAKED_LIME) >= 1
+    assert ccount(w, FIRE) >= 1
+}
+
+test "C8 C9: lye/KOH + oil -> soap + water" {
+    let w = cworld(143)
+    cpair(mut w, 4, 2, 8)
+    cpair(mut w, 8, 2, 8)
+    cput(mut w, 4, 2, 8, LYE)
+    cput(mut w, 4, 3, 8, OIL)
+    cput(mut w, 8, 2, 8, POTASSIUM_HYDROXIDE)
+    cput(mut w, 8, 3, 8, OIL)
+    crun(mut w, 1)
+    assert ccount(w, LYE) == 0
+    assert ccount(w, POTASSIUM_HYDROXIDE) == 0
+    assert ccount(w, OIL) == 0
+    assert ccount(w, SOAP) >= 2
+    assert ccount(w, WATER) >= 2
+}
+
+test "C10 C11 C12: lava + sand -> glass; lava + water/ice/snow -> stone + steam/water" {
+    let a = cworld(144)
+    cpair(mut a, 4, 2, 8)
+    cput(mut a, 4, 2, 8, SAND)
+    cput(mut a, 4, 3, 8, LAVA)
+    crun(mut a, 300)
+    assert ccount(a, GLASS) >= 1
+    let b = cworld(144)
+    cpair(mut b, 2, 2, 8)
+    cpair(mut b, 6, 2, 8)
+    cpair(mut b, 10, 2, 8)
+    cput(mut b, 2, 2, 8, LAVA)
+    cput(mut b, 2, 3, 8, WATER)
+    cput(mut b, 6, 2, 8, LAVA)
+    cput(mut b, 6, 3, 8, ICE)
+    cput(mut b, 10, 2, 8, LAVA)
+    cput(mut b, 10, 3, 8, SNOW)
+    crun(mut b, 1)
+    assert ccount(b, LAVA) == 0
+    assert ccount(b, STONE) >= 3
+    assert ccount(b, STEAM) >= 1
+    assert ccount(b, WATER) >= 2
+}
+
+test "C14: molten iron + water -> iron + steam" {
+    let w = cworld(145)
+    cpair(mut w, 8, 2, 8)
+    cput(mut w, 8, 2, 8, MOLTEN_IRON)
+    cput(mut w, 8, 3, 8, WATER)
+    crun(mut w, 1)
+    assert ccount(w, MOLTEN_IRON) == 0
+    assert ccount(w, IRON) >= 1
+    assert ccount(w, STEAM) >= 1
+}
+
+test "C15 C16 C17 C18: clay/mud/cement physical changes" {
+    let w = cworld(146)
+    cpocket(mut w, 2, 2, 8)
+    cpocket(mut w, 4, 2, 8)
+    cpocket(mut w, 6, 2, 8)
+    cpocket(mut w, 8, 2, 8)
+    cput(mut w, 2, 2, 8, CLAY)
+    cput(mut w, 2, 3, 8, FIRE)
+    cput(mut w, 4, 2, 8, CLAY)
+    cput(mut w, 4, 3, 8, WATER)
+    cput(mut w, 6, 2, 8, MUD)
+    cput(mut w, 6, 3, 8, FIRE)
+    cput(mut w, 8, 2, 8, CEMENT)
+    cput(mut w, 8, 3, 8, WATER)
+    crun(mut w, 1)
+    assert ccount(w, CLAY) >= 1
+    assert ccount(w, BRICK) >= 1
+    assert ccount(w, MUD) >= 1
+    assert ccount(w, CEMENT) == 0
+    assert ccount(w, CONCRETE) >= 1
+}
+
+test "C19 C20 C22 C23: snow/ice melt; wax melts and solidifies" {
+    let a = cworld(147)
+    cpocket(mut a, 2, 2, 8)
+    cpocket(mut a, 4, 2, 8)
+    cpocket(mut a, 6, 2, 8)
+    cput(mut a, 2, 2, 8, SNOW)
+    cput(mut a, 2, 3, 8, FIRE)
+    cput(mut a, 4, 2, 8, ICE)
+    cput(mut a, 4, 3, 8, FIRE)
+    cput(mut a, 6, 2, 8, WAX)
+    cput(mut a, 6, 3, 8, LAVA)
+    crun(mut a, 1)
+    assert ccount(a, SNOW) == 0
+    assert ccount(a, ICE) == 0
+    assert ccount(a, WAX) == 0
+    assert ccount(a, LIQUID_WAX) >= 1
+    assert ccount(a, WATER) >= 2
+    let b = cworld(147)
+    cpocket(mut b, 8, 2, 8)
+    cput(mut b, 8, 2, 8, LIQUID_WAX)
+    cput(mut b, 8, 3, 8, WATER)
+    crun(mut b, 100)
+    assert ccount(b, LIQUID_WAX) == 0
+    assert ccount(b, WAX) >= 1
+}
+
+test "C24 C25 C26: sponge/wet sponge/soap" {
+    let w = cworld(148)
+    cpocket(mut w, 2, 2, 8)
+    cpair(mut w, 6, 2, 8)
+    cpocket(mut w, 10, 2, 8)
+    cput(mut w, 2, 2, 8, SPONGE)
+    cput(mut w, 2, 3, 8, WATER)
+    cput(mut w, 6, 2, 8, WET_SPONGE)
+    cput(mut w, 6, 3, 8, FIRE)
+    cput(mut w, 10, 2, 8, SOAP)
+    cput(mut w, 10, 3, 8, WATER)
+    crun(mut w, 1)
+    assert ccount(w, SPONGE) >= 1
+    assert ccount(w, WET_SPONGE) >= 1
+    assert ccount(w, SOAP) == 0
+    assert ccount(w, SOAPY_WATER) >= 1
+    assert ccount(w, STEAM) >= 1
+}
+
+test "C27 C28 C29 C30: salt/sugar/honey dissolution and brine evaporation" {
+    let w = cworld(149)
+    cpocket(mut w, 2, 2, 8)
+    cpocket(mut w, 4, 2, 8)
+    cpocket(mut w, 6, 2, 8)
+    cpair(mut w, 10, 2, 8)
+    cput(mut w, 2, 2, 8, SALT)
+    cput(mut w, 2, 3, 8, WATER)
+    cput(mut w, 4, 2, 8, SUGAR)
+    cput(mut w, 4, 3, 8, WATER)
+    cput(mut w, 6, 2, 8, HONEY)
+    cput(mut w, 6, 3, 8, WATER)
+    cput(mut w, 10, 2, 8, BRINE)
+    cput(mut w, 10, 3, 8, FIRE)
+    crun(mut w, 1)
+    assert ccount(w, SALT) >= 1
+    assert ccount(w, BRINE) >= 1
+    assert ccount(w, SUGAR) == 0
+    assert ccount(w, HONEY) == 0
+    assert ccount(w, SYRUP) >= 2
+    assert ccount(w, STEAM) >= 1
+}
+
+test "C31 C32: sugar/honey/syrup + lava -> caramel + steam; egg + fire -> cooked egg" {
+    let w = cworld(150)
+    cpair(mut w, 2, 2, 8)
+    cpair(mut w, 6, 2, 8)
+    cpair(mut w, 10, 2, 8)
+    cpocket(mut w, 14, 2, 8)
+    cput(mut w, 2, 2, 8, SUGAR)
+    cput(mut w, 2, 3, 8, LAVA)
+    cput(mut w, 6, 2, 8, HONEY)
+    cput(mut w, 6, 3, 8, LAVA)
+    cput(mut w, 10, 2, 8, SYRUP)
+    cput(mut w, 10, 3, 8, LAVA)
+    cput(mut w, 14, 2, 8, FIRE)
+    cput(mut w, 14, 3, 8, EGG)
+    crun(mut w, 1)
+    assert ccount(w, SUGAR) == 0
+    assert ccount(w, HONEY) == 0
+    assert ccount(w, SYRUP) == 0
+    assert ccount(w, CARAMEL) >= 3
+    assert ccount(w, STEAM) >= 1
+    assert ccount(w, EGG) == 0
+    assert ccount(w, COOKED_EGG) >= 1
+}
+
+test "C33 C34 C35: seeds germinate, plant grows, crystal grows" {
+    let a = cworld(151)
+    cpair(mut a, 4, 2, 8)
+    let _ = fill_box(mut a, 5, 2, 8, 5, 2, 8, WALL.to_u32(), 0)
+    cput(mut a, 4, 2, 8, DIRT)
+    cput(mut a, 4, 3, 8, SEEDS)
+    cput(mut a, 5, 3, 8, WATER)
+    crun(mut a, 200)
+    assert ccount(a, SEEDS) == 0
+    assert ccount(a, PLANT) >= 2
+    let b = cworld(151)
+    cpocket(mut b, 4, 2, 8)
+    cput(mut b, 4, 2, 8, PLANT)
+    cput(mut b, 4, 3, 8, WATER)
+    crun(mut b, 200)
+    assert ccount(b, PLANT) >= 2
+    let c = csmall(151)
+    cpocket(mut c, 4, 2, 4)
+    cput(mut c, 4, 2, 4, CRYSTAL)
+    cput(mut c, 4, 3, 4, WATER)
+    crun(mut c, 300)
+    assert ccount(c, CRYSTAL) >= 2
+}
+
+// ---------------------------------------------------------------------------
+// Negative tests: removed stylised rules must NOT happen
+// ---------------------------------------------------------------------------
+
+test "removed: acid does not dissolve sand, stone, wood, metal, paper, meat or bread" {
+    let w = cworld(160)
+    cpocket(mut w, 2, 2, 8)
+    cpocket(mut w, 4, 2, 8)
+    cpocket(mut w, 6, 2, 8)
+    cpocket(mut w, 8, 2, 8)
+    cpocket(mut w, 10, 2, 8)
+    cpocket(mut w, 12, 2, 8)
+    cpocket(mut w, 14, 2, 8)
+    cput(mut w, 2, 2, 8, SAND)
+    cput(mut w, 4, 2, 8, STONE)
+    cput(mut w, 6, 2, 8, WOOD)
+    cput(mut w, 8, 2, 8, METAL)
+    cput(mut w, 10, 2, 8, PAPER)
+    cput(mut w, 12, 2, 8, MEAT)
+    cput(mut w, 14, 2, 8, BREAD)
+    cput(mut w, 2, 3, 8, ACID)
+    cput(mut w, 4, 3, 8, ACID)
+    cput(mut w, 6, 3, 8, ACID)
+    cput(mut w, 8, 3, 8, ACID)
+    cput(mut w, 10, 3, 8, ACID)
+    cput(mut w, 12, 3, 8, ACID)
+    cput(mut w, 14, 3, 8, ACID)
+    crun(mut w, 60)
+    assert ccount(w, SAND) == 1
+    assert ccount(w, STONE) == 1
+    assert ccount(w, WOOD) == 1
+    assert ccount(w, METAL) == 1
+    assert ccount(w, PAPER) == 1
+    assert ccount(w, MEAT) == 1
+    assert ccount(w, BREAD) == 1
+    assert ccount(w, ACID) == 7
+    assert ccount(w, SMOKE) == 0
+}
+
+test "removed: acid + water leaves both unchanged" {
+    let w = cworld(161)
+    cpocket(mut w, 8, 2, 8)
+    cput(mut w, 8, 2, 8, ACID)
+    cput(mut w, 8, 3, 8, WATER)
+    crun(mut w, 40)
+    assert ccount(w, ACID) == 1
+    assert ccount(w, WATER) == 1
+}
+
+test "removed: uranium inert with water/lava; lead and metal inert with lava" {
+    let a = cworld(162)
+    cpocket(mut a, 4, 2, 8)
+    cput(mut a, 4, 2, 8, URANIUM)
+    cput(mut a, 4, 3, 8, WATER)
+    crun(mut a, 200)
+    assert ccount(a, URANIUM) == 1
+    assert ccount(a, WATER) == 1
+    assert ccount(a, FIRE) == 0
+    assert ccount(a, STEAM) == 0
+    let b = cworld(162)
+    cpocket(mut b, 4, 2, 8)
+    cput(mut b, 4, 2, 8, URANIUM)
+    cput(mut b, 4, 3, 8, LAVA)
+    crun(mut b, 200)
+    assert ccount(b, URANIUM) == 1
+    assert ccount(b, LEAD) == 0
+    let c = cworld(162)
+    cpocket(mut c, 4, 2, 8)
+    cpocket(mut c, 8, 2, 8)
+    cput(mut c, 4, 2, 8, LEAD)
+    cput(mut c, 4, 3, 8, LAVA)
+    cput(mut c, 8, 2, 8, METAL)
+    cput(mut c, 8, 3, 8, LAVA)
+    crun(mut c, 200)
+    assert ccount(c, LEAD) == 1
+    assert ccount(c, METAL) == 1
+    assert ccount(c, LAVA) == 2
+}
+
+test "chem negative: lye + water and soapy water + oil do not react" {
+    let a = cworld(163)
+    cpocket(mut a, 4, 2, 8)
+    cput(mut a, 4, 2, 8, LYE)
+    cput(mut a, 4, 3, 8, WATER)
+    crun(mut a, 40)
+    assert ccount(a, LYE) == 1
+    assert ccount(a, WATER) == 1
+    assert ccount(a, SOAPY_WATER) == 0
+    let b = cworld(163)
+    cpocket(mut b, 4, 2, 8)
+    cput(mut b, 4, 2, 8, SOAPY_WATER)
+    cput(mut b, 4, 3, 8, OIL)
+    crun(mut b, 40)
+    assert ccount(b, SOAPY_WATER) == 1
+    assert ccount(b, OIL) == 1
+    assert ccount(b, WATER) == 0
+}
+
+test "removed: saltpeter + fire and chlorine + ammonia make no fake smoke" {
+    let a = cworld(164)
+    cpocket(mut a, 4, 2, 8)
+    cput(mut a, 4, 2, 8, SALTPETER)
+    cput(mut a, 4, 3, 8, FIRE)
+    crun(mut a, 20)
+    assert ccount(a, SALTPETER) == 1
+    assert ccount(a, SMOKE) == 0
+    assert ccount(a, OXYGEN) == 0
+    let b = cworld(164)
+    cpocket(mut b, 4, 2, 8)
+    cput(mut b, 4, 2, 8, CHLORINE)
+    cput(mut b, 4, 3, 8, AMMONIA)
+    crun(mut b, 20)
+    assert ccount(b, CHLORINE) == 1
+    assert ccount(b, AMMONIA) == 1
+    assert ccount(b, SMOKE) == 0
+}

@@ -1,0 +1,977 @@
+namespace sim;
+
+// ---------------------------------------------------------------------------
+// Shared helpers for the accurate chemistry (docs/CHEMISTRY_ACCURATE.md)
+// ---------------------------------------------------------------------------
+
+// Neighbour index for direction d (0=+x, 1=-x, 2=+y, 3=-y, 4=+z, 5=-z); -1 when out of bounds.
+pub fn nb6(w: World, x: i32, y: i32, z: i32, i: u64, d: i32) -> i64 {
+    let ww = w.w
+    let hh = w.h
+    let dd = w.d
+    if d == 0 {
+        if x < ww - 1 { return (i + 1).to_i64() }
+    } else if d == 1 {
+        if x > 0 { return (i - 1).to_i64() }
+    } else if d == 2 {
+        if y < hh - 1 { return (i + ww.to_u64()).to_i64() }
+    } else if d == 3 {
+        if y > 0 { return (i - ww.to_u64()).to_i64() }
+    } else if d == 4 {
+        if z < dd - 1 { return (i + (ww * hh).to_u64()).to_i64() }
+    } else {
+        if z > 0 { return (i - (ww * hh).to_u64()).to_i64() }
+    }
+    -1
+}
+
+pub fn has_nb(w: World, x: i32, y: i32, z: i32, i: u64, mat: u8) -> bool {
+    let d: i32 = 0
+    while d < 6 {
+        let j = nb6(w, x, y, z, i, d)
+        if j >= 0 {
+            if w.grid[j.to_u64()] == mat { return true }
+        }
+        d += 1
+    }
+    false
+}
+
+// First neighbour index holding mat, or -1.
+pub fn find_nb(w: World, x: i32, y: i32, z: i32, i: u64, mat: u8) -> i64 {
+    let d: i32 = 0
+    while d < 6 {
+        let j = nb6(w, x, y, z, i, d)
+        if j >= 0 {
+            if w.grid[j.to_u64()] == mat { return j }
+        }
+        d += 1
+    }
+    -1
+}
+
+pub fn touches_fire(w: World, x: i32, y: i32, z: i32, i: u64) -> bool {
+    let d: i32 = 0
+    while d < 6 {
+        let j = nb6(w, x, y, z, i, d)
+        if j >= 0 {
+            if w.grid[j.to_u64()] == FIRE { return true }
+        }
+        d += 1
+    }
+    false
+}
+
+pub fn touches_lava(w: World, x: i32, y: i32, z: i32, i: u64) -> bool {
+    let d: i32 = 0
+    while d < 6 {
+        let j = nb6(w, x, y, z, i, d)
+        if j >= 0 {
+            if w.grid[j.to_u64()] == LAVA { return true }
+        }
+        d += 1
+    }
+    false
+}
+
+// Write a cell and mark it as already processed this tick.
+pub fn put_cell(mut w: World, i: u64, mat: u8, life: u8) {
+    w.grid[i] = mat
+    w.life[i] = life
+    w.moved[i] = 1
+}
+
+// Place mat into the first free Air neighbour. Returns true when placed.
+pub fn spawn_air_near(mut w: World, x: i32, y: i32, z: i32, i: u64, mat: u8, life: u8) -> bool {
+    let d: i32 = 0
+    while d < 6 {
+        let j = nb6(w, x, y, z, i, d)
+        if j >= 0 {
+            let jj = j.to_u64()
+            if w.grid[jj] == AIR {
+                w.grid[jj] = mat
+                w.life[jj] = life
+                w.moved[jj] = 1
+                return true
+            }
+        }
+        d += 1
+    }
+    false
+}
+
+fn try_air2(mut w: World, x: i32, y: i32, z: i32, dx: i32, dy: i32, dz: i32, mat: u8, life: u8) -> bool {
+    let nx = x + dx
+    let ny = y + dy
+    let nz = z + dz
+    if !w.in_grid(nx, ny, nz) { return false }
+    let j = w.idx(nx, ny, nz)
+    if w.grid[j] != AIR { return false }
+    let adx = if dx < 0 { -dx } else { dx }
+    let ady = if dy < 0 { -dy } else { dy }
+    let adz = if dz < 0 { -dz } else { dz }
+    let ok = if adx == 2 {
+        w.grid[w.idx(x + dx / 2, y, z)] != WALL
+    } else if ady == 2 {
+        w.grid[w.idx(x, y + dy / 2, z)] != WALL
+    } else if adz == 2 {
+        w.grid[w.idx(x, y, z + dz / 2)] != WALL
+    } else {
+        let ax = if dx != 0 { w.grid[w.idx(x + dx, y, z)] != WALL } else { false }
+        let ay = if dy != 0 { w.grid[w.idx(x, y + dy, z)] != WALL } else { false }
+        let az = if dz != 0 { w.grid[w.idx(x, y, z + dz)] != WALL } else { false }
+        ax || ay || az
+    }
+    if ok {
+        w.grid[j] = mat
+        w.life[j] = life
+        w.moved[j] = 1
+        return true
+    }
+    false
+}
+
+// Place a product in an adjacent Air cell, then a nearby (Manhattan 2) Air cell
+// reachable without crossing a Wall, then replace a neighbouring Fire cell.
+pub fn spawn_product_near(mut w: World, x: i32, y: i32, z: i32, i: u64, mat: u8, life: u8) -> bool {
+    if spawn_air_near(mut w, x, y, z, i, mat, life) { return true }
+    if try_air2(mut w, x, y, z, 2, 0, 0, mat, life) { return true }
+    if try_air2(mut w, x, y, z, -2, 0, 0, mat, life) { return true }
+    if try_air2(mut w, x, y, z, 0, 2, 0, mat, life) { return true }
+    if try_air2(mut w, x, y, z, 0, -2, 0, mat, life) { return true }
+    if try_air2(mut w, x, y, z, 0, 0, 2, mat, life) { return true }
+    if try_air2(mut w, x, y, z, 0, 0, -2, mat, life) { return true }
+    if try_air2(mut w, x, y, z, 1, 0, 1, mat, life) { return true }
+    if try_air2(mut w, x, y, z, 1, 0, -1, mat, life) { return true }
+    if try_air2(mut w, x, y, z, -1, 0, 1, mat, life) { return true }
+    if try_air2(mut w, x, y, z, -1, 0, -1, mat, life) { return true }
+    let d: i32 = 0
+    while d < 6 {
+        let j = nb6(w, x, y, z, i, d)
+        if j >= 0 {
+            let jj = j.to_u64()
+            if w.grid[jj] == FIRE {
+                w.grid[jj] = mat
+                w.life[jj] = life
+                w.moved[jj] = 1
+                return true
+            }
+        }
+        d += 1
+    }
+    false
+}
+
+// Convert the first neighbour of material from into to. Returns true when converted.
+pub fn convert_nb(mut w: World, x: i32, y: i32, z: i32, i: u64, from: u8, to: u8, life: u8) -> bool {
+    let d: i32 = 0
+    while d < 6 {
+        let j = nb6(w, x, y, z, i, d)
+        if j >= 0 {
+            let jj = j.to_u64()
+            if w.grid[jj] == from {
+                w.grid[jj] = to
+                w.life[jj] = life
+                w.moved[jj] = 1
+                return true
+            }
+        }
+        d += 1
+    }
+    false
+}
+
+// Caramelisation (C31): Sugar/Honey/Syrup + heat -> Caramel + Steam.
+fn caramelise(mut w: World, x: i32, y: i32, z: i32, i: u64) {
+    put_cell(mut w, i, CARAMEL, 0)
+    let _ = spawn_air_near(mut w, x, y, z, i, STEAM, 70)
+}
+
+// ---------------------------------------------------------------------------
+// Blasts (balanced product mixes):
+//   kind 0 = gunpowder (A13): K2S + N2 + 3 CO2
+//   kind 1 = hydrogen + oxygen (A2): Steam
+//   kind 2 = TNT (A14): 3 N2 + 5 Steam + 7 CO + 7 Ash
+//   kind 3 = flour dust (A16): CO2 + Steam + Ash
+// ---------------------------------------------------------------------------
+
+pub fn blast(mut w: World, cx: i32, cy: i32, cz: i32, r: i32, kind: u8) {
+    let rr = std.num.min(r, 5i32)
+    let r2 = rr * rr
+    let start_budget = std.num.min(512, w.blast_left)
+    let budget: i32 = start_budget
+    let seq: i32 = 0
+    let dz = -rr
+    while dz <= rr && budget > 0 {
+        let dy = -rr
+        while dy <= rr && budget > 0 {
+            let dx = -rr
+            while dx <= rr && budget > 0 {
+                if dx * dx + dy * dy + dz * dz <= r2 {
+                    let nx = cx + dx
+                    let ny = cy + dy
+                    let nz = cz + dz
+                    if w.in_grid(nx, ny, nz) {
+                        let j = w.idx(nx, ny, nz)
+                        let m = w.grid[j]
+                        if m != WALL {
+                            if m == GUNPOWDER {
+                                w.grid[j] = FIRE
+                                w.life[j] = 0x40 | (2 + (rand(mut w) & 3)).to_u8()
+                                w.moved[j] = 1
+                            } else if m == TNT {
+                                w.grid[j] = FIRE
+                                w.life[j] = 0x40 | 0x20 | (2 + (rand(mut w) & 3)).to_u8()
+                                w.moved[j] = 1
+                            } else {
+                                budget -= 1
+                                let pick = seq
+                                seq += 1
+                                if kind == 1 {
+                                    w.grid[j] = STEAM
+                                    w.life[j] = (50 + (rand(mut w) & 31)).to_u8()
+                                } else if kind == 0 {
+                                    if pick == 0 {
+                                        w.grid[j] = POTASSIUM_SULFIDE
+                                        w.life[j] = 0
+                                    } else if pick == 1 {
+                                        w.grid[j] = NITROGEN
+                                        w.life[j] = 0
+                                    } else {
+                                        w.grid[j] = CO2
+                                        w.life[j] = 0
+                                    }
+                                } else if kind == 2 {
+                                    let p4 = pick % 4
+                                    if p4 == 0 {
+                                        w.grid[j] = NITROGEN
+                                        w.life[j] = 0
+                                    } else if p4 == 1 {
+                                        w.grid[j] = STEAM
+                                        w.life[j] = (50 + (rand(mut w) & 31)).to_u8()
+                                    } else if p4 == 2 {
+                                        w.grid[j] = CARBON_MONOXIDE
+                                        w.life[j] = 0
+                                    } else {
+                                        w.grid[j] = ASH
+                                        w.life[j] = 0
+                                    }
+                                } else {
+                                    if pick == 0 {
+                                        w.grid[j] = CO2
+                                        w.life[j] = 0
+                                    } else if pick == 1 {
+                                        w.grid[j] = STEAM
+                                        w.life[j] = (50 + (rand(mut w) & 31)).to_u8()
+                                    } else {
+                                        w.grid[j] = ASH
+                                        w.life[j] = 0
+                                    }
+                                }
+                                w.moved[j] = 1
+                            }
+                        }
+                    }
+                }
+                dx += 1
+            }
+            dy += 1
+        }
+        dz += 1
+    }
+    w.blast_left -= start_budget - budget
+}
+
+// ---------------------------------------------------------------------------
+// Ignition: every combustion rule A1-A18 with balanced products
+// ---------------------------------------------------------------------------
+
+pub fn ignite(mut w: World, j: u64, nx: i32, ny: i32, nz: i32, nm: u8) {
+    if nm == GUNPOWDER {
+        // A13: 2 KNO3 + S + 3 C -> K2S + N2 + 3 CO2
+        blast(mut w, nx, ny, nz, 2 + (rand(mut w) & 1).to_i32(), 0)
+        w.grid[j] = FIRE
+        w.life[j] = 0x40 | (2 + (rand(mut w) & 3)).to_u8()
+        w.moved[j] = 1
+    } else if nm == TNT {
+        // A14: 2 C7H5N3O6 -> 3 N2 + 5 H2O + 7 CO + 7 C
+        blast(mut w, nx, ny, nz, 4 + (rand(mut w) & 1).to_i32(), 2)
+        w.grid[j] = FIRE
+        w.life[j] = 0x40 | 0x20 | (2 + (rand(mut w) & 3)).to_u8()
+        w.moved[j] = 1
+    } else if nm == FLOUR {
+        // A16: fast dust explosion
+        blast(mut w, nx, ny, nz, 2, 3)
+        w.grid[j] = CO2
+        w.life[j] = 0
+        w.moved[j] = 1
+    } else if nm == THERMITE {
+        // A15: 2 Al + Fe2O3 -> 2 Fe + Al2O3
+        w.grid[j] = MOLTEN_IRON
+        w.life[j] = 0
+        w.moved[j] = 1
+        let _ = spawn_air_near(mut w, nx, ny, nz, j, SLAG, 0)
+    } else if nm == MAGNESIUM {
+        // A12: 2 Mg + O2 -> 2 MgO (bright flame)
+        w.grid[j] = MAGNESIUM_OXIDE
+        w.life[j] = 0
+        w.moved[j] = 1
+        let _ = spawn_air_near(mut w, nx, ny, nz, j, FIRE, 16)
+    } else if nm == HYDROGEN {
+        // A1 / A2: 2 H2 + O2 -> 2 H2O
+        if has_nb(w, nx, ny, nz, j, OXYGEN) {
+            blast(mut w, nx, ny, nz, 2, 1)
+        } else {
+            w.grid[j] = STEAM
+            w.life[j] = 70
+            w.moved[j] = 1
+        }
+    } else if nm == METHANE {
+        // A3: CH4 + 2 O2 -> CO2 + 2 H2O
+        w.grid[j] = CO2
+        w.life[j] = 0
+        w.moved[j] = 1
+        if !spawn_air_near(mut w, nx, ny, nz, j, STEAM, 70) {
+            w.grid[j] = STEAM
+            w.life[j] = 70
+        }
+    } else if nm == CARBON_MONOXIDE {
+        // A4: 2 CO + O2 -> 2 CO2
+        w.grid[j] = CO2
+        w.life[j] = 0
+        w.moved[j] = 1
+    } else if nm == SULFUR {
+        // A11: S + O2 -> SO2
+        w.grid[j] = SULFUR_DIOXIDE
+        w.life[j] = 0
+        w.moved[j] = 1
+    } else if nm == ALCOHOL || nm == GASOLINE || nm == OIL || nm == WAX || nm == LIQUID_WAX || nm == SUGAR {
+        // A5, A6, A7, A8, A17: CO2 + Steam. Fuel fire: bit4 fuel, bit3 steam, low3 life.
+        w.grid[j] = FIRE
+        w.life[j] = 0x10 | 0x08 | (4 + (rand(mut w) & 3)).to_u8()
+        w.moved[j] = 1
+    } else if nm == COAL || nm == CHARCOAL {
+        // A9, A10: C + O2 -> CO2 (+ ash residue), no steam.
+        w.grid[j] = FIRE
+        w.life[j] = 0x80 | 0x10 | (4 + (rand(mut w) & 3)).to_u8()
+        w.moved[j] = 1
+    } else {
+        // A16, A18: organic/polymer/sugar-solution -> CO2 + Steam + Ash.
+        w.grid[j] = FIRE
+        w.life[j] = 0x80 | 0x10 | 0x08 | (4 + (rand(mut w) & 3)).to_u8()
+        w.moved[j] = 1
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Powders: sugar, sulfur, thermite, cement, clay, snow, seeds, flour
+// ---------------------------------------------------------------------------
+
+pub fn powder_react(mut w: World, x: i32, y: i32, z: i32, i: u64, m: u8) -> bool {
+    if m == SUGAR {
+        if has_nb(w, x, y, z, i, WATER) {
+            put_cell(mut w, i, SYRUP, 0)
+            return true
+        }
+        if touches_fire(w, x, y, z, i) {
+            ignite(mut w, i, x, y, z, SUGAR)
+            return true
+        }
+        if touches_lava(w, x, y, z, i) {
+            caramelise(mut w, x, y, z, i)
+            return true
+        }
+        return false
+    }
+    if m == SULFUR {
+        if touches_hot(w, x, y, z, i) {
+            put_cell(mut w, i, SULFUR_DIOXIDE, 0)
+            return true
+        }
+        return false
+    }
+    if m == THERMITE {
+        if touches_hot(w, x, y, z, i) {
+            put_cell(mut w, i, MOLTEN_IRON, 0)
+            let _ = spawn_air_near(mut w, x, y, z, i, SLAG, 0)
+            return true
+        }
+        return false
+    }
+    if m == FLOUR {
+        if touches_hot(w, x, y, z, i) {
+            blast(mut w, x, y, z, 2, 3)
+            put_cell(mut w, i, CO2, 0)
+            return true
+        }
+        return false
+    }
+    if m == CEMENT {
+        if has_nb(w, x, y, z, i, WATER) {
+            put_cell(mut w, i, CONCRETE, 0)
+            return true
+        }
+        return false
+    }
+    if m == CLAY {
+        if has_nb(w, x, y, z, i, WATER) {
+            put_cell(mut w, i, MUD, 0)
+            return true
+        }
+        if touches_hot(w, x, y, z, i) {
+            put_cell(mut w, i, BRICK, 0)
+            return true
+        }
+        return false
+    }
+    if m == SNOW {
+        // Snow melts through fire_nb (A22) and lava_nb (C12) so the heat source is quenched too.
+        if has_nb(w, x, y, z, i, WATER) && (rand(mut w) & 255) == 0 {
+            if convert_nb(mut w, x, y, z, i, WATER, ICE, 0) { return false }
+        }
+        return false
+    }
+    if m == SEEDS {
+        if has_nb(w, x, y, z, i, DIRT) && has_nb(w, x, y, z, i, WATER) && (rand(mut w) & 31) == 0 {
+            let _ = convert_nb(mut w, x, y, z, i, DIRT, PLANT, 0)
+            put_cell(mut w, i, PLANT, 0)
+            return true
+        }
+        return false
+    }
+    false
+}
+
+// ---------------------------------------------------------------------------
+// Liquids: alcohol, gasoline, honey, milk, liquid wax, vinegar, lemon juice,
+// bleach, hydrogen peroxide, egg, mud, syrup, molten iron
+// ---------------------------------------------------------------------------
+
+pub fn liquid_react(mut w: World, x: i32, y: i32, z: i32, i: u64, m: u8) -> bool {
+    if m == ALCOHOL || m == GASOLINE {
+        if touches_hot(w, x, y, z, i) {
+            ignite(mut w, i, x, y, z, m)
+            return true
+        }
+        return false
+    }
+    if m == HONEY {
+        if has_nb(w, x, y, z, i, WATER) {
+            put_cell(mut w, i, SYRUP, 0)
+            return true
+        }
+        if touches_fire(w, x, y, z, i) {
+            ignite(mut w, i, x, y, z, HONEY)
+            return true
+        }
+        if touches_lava(w, x, y, z, i) {
+            caramelise(mut w, x, y, z, i)
+            return true
+        }
+        return false
+    }
+    if m == SYRUP {
+        if touches_fire(w, x, y, z, i) {
+            ignite(mut w, i, x, y, z, SYRUP)
+            return true
+        }
+        if touches_lava(w, x, y, z, i) {
+            caramelise(mut w, x, y, z, i)
+            return true
+        }
+        return false
+    }
+    if m == MILK {
+        let d: i32 = 0
+        while d < 6 {
+            let j = nb6(w, x, y, z, i, d)
+            if j >= 0 {
+                let jj = j.to_u64()
+                let nm = w.grid[jj]
+                if nm == ACID || nm == VINEGAR || nm == LEMON_JUICE {
+                    w.grid[jj] = WATER
+                    w.life[jj] = 0
+                    w.moved[jj] = 1
+                    put_cell(mut w, i, CHEESE, 0)
+                    return true
+                }
+            }
+            d += 1
+        }
+        return false
+    }
+    if m == LIQUID_WAX {
+        if touches_fire(w, x, y, z, i) {
+            ignite(mut w, i, x, y, z, LIQUID_WAX)
+            return true
+        }
+        if (has_nb(w, x, y, z, i, ICE) || has_nb(w, x, y, z, i, SNOW) || has_nb(w, x, y, z, i, WATER)) && (rand(mut w) & 7) == 0 {
+            put_cell(mut w, i, WAX, 0)
+            return true
+        }
+        return false
+    }
+    if m == VINEGAR {
+        let d: i32 = 0
+        while d < 6 {
+            let j = nb6(w, x, y, z, i, d)
+            if j >= 0 {
+                let jj = j.to_u64()
+                let nm = w.grid[jj]
+                if nm == BAKING_SODA {
+                    // B11: CH3COOH + NaHCO3 -> CH3COONa + CO2 + H2O
+                    w.grid[jj] = SODIUM_ACETATE
+                    w.life[jj] = 0
+                    w.moved[jj] = 1
+                    put_cell(mut w, i, WATER, 0)
+                    if !spawn_air_near(mut w, x, y, z, i, CO2, 0) {
+                        put_cell(mut w, i, CO2, 0)
+                    }
+                    return true
+                } else if nm == MILK {
+                    w.grid[jj] = CHEESE
+                    w.life[jj] = 0
+                    w.moved[jj] = 1
+                    put_cell(mut w, i, WATER, 0)
+                    return true
+                }
+            }
+            d += 1
+        }
+        return false
+    }
+    if m == LEMON_JUICE {
+        let d: i32 = 0
+        while d < 6 {
+            let j = nb6(w, x, y, z, i, d)
+            if j >= 0 {
+                let jj = j.to_u64()
+                let nm = w.grid[jj]
+                if nm == BAKING_SODA {
+                    // B12: H3C6H5O7 + 3 NaHCO3 -> Na3C6H5O7 + 3 CO2 + 3 H2O
+                    w.grid[jj] = SODIUM_CITRATE
+                    w.life[jj] = 0
+                    w.moved[jj] = 1
+                    put_cell(mut w, i, CO2, 0)
+                    let _ = spawn_product_near(mut w, x, y, z, i, WATER, 0)
+                    let _ = spawn_product_near(mut w, x, y, z, i, WATER, 0)
+                    let _ = spawn_product_near(mut w, x, y, z, i, WATER, 0)
+                    let k: i32 = 0
+                    while k < 2 {
+                        let j3 = find_nb(w, x, y, z, i, BAKING_SODA)
+                        if j3 < 0 { break }
+                        let jj3 = j3.to_u64()
+                        w.grid[jj3] = CO2
+                        w.life[jj3] = 0
+                        w.moved[jj3] = 1
+                        k += 1
+                    }
+                    return true
+                } else if nm == MILK {
+                    w.grid[jj] = CHEESE
+                    w.life[jj] = 0
+                    w.moved[jj] = 1
+                    put_cell(mut w, i, WATER, 0)
+                    return true
+                }
+            }
+            d += 1
+        }
+        return false
+    }
+    if m == BLEACH {
+        let d: i32 = 0
+        while d < 6 {
+            let j = nb6(w, x, y, z, i, d)
+            if j >= 0 {
+                let jj = j.to_u64()
+                let nm = w.grid[jj]
+                if nm == AMMONIA {
+                    // B13: NaOCl + NH3 -> NH2Cl + NaOH
+                    w.grid[jj] = CHLORAMINE
+                    w.life[jj] = 0
+                    w.moved[jj] = 1
+                    put_cell(mut w, i, LYE, 0)
+                    return true
+                } else if nm == HYDROGEN_PEROXIDE {
+                    // B14: NaOCl + H2O2 -> NaCl + H2O + O2
+                    w.grid[jj] = SALT
+                    w.life[jj] = 0
+                    w.moved[jj] = 1
+                    put_cell(mut w, i, WATER, 0)
+                    if !spawn_air_near(mut w, x, y, z, i, OXYGEN, 0) {
+                        put_cell(mut w, i, OXYGEN, 0)
+                    }
+                    return true
+                } else if nm == ACID || nm == HYDROGEN_CHLORIDE {
+                    // B6 / B20: 2 HCl + NaOCl -> Cl2 + NaCl + H2O
+                    w.grid[jj] = SALT
+                    w.life[jj] = 0
+                    w.moved[jj] = 1
+                    put_cell(mut w, i, WATER, 0)
+                    if !spawn_air_near(mut w, x, y, z, i, CHLORINE, 0) {
+                        put_cell(mut w, i, CHLORINE, 0)
+                    }
+                    return true
+                }
+            }
+            d += 1
+        }
+        return false
+    }
+    if m == HYDROGEN_PEROXIDE {
+        if touches_hot(w, x, y, z, i) {
+            // B15: 2 H2O2 -> 2 H2O + O2
+            put_cell(mut w, i, WATER, 0)
+            if !spawn_air_near(mut w, x, y, z, i, OXYGEN, 0) {
+                put_cell(mut w, i, OXYGEN, 0)
+            }
+            return true
+        }
+        return false
+    }
+    if m == EGG {
+        if touches_hot(w, x, y, z, i) {
+            put_cell(mut w, i, COOKED_EGG, 0)
+            return true
+        }
+        return false
+    }
+    if m == MUD {
+        if touches_hot(w, x, y, z, i) {
+            // C17: drying -> Clay + Steam
+            put_cell(mut w, i, CLAY, 0)
+            let _ = spawn_air_near(mut w, x, y, z, i, STEAM, 70)
+            return true
+        }
+        return false
+    }
+    if m == MOLTEN_IRON {
+        let d: i32 = 0
+        while d < 6 {
+            let j = nb6(w, x, y, z, i, d)
+            if j >= 0 {
+                let jj = j.to_u64()
+                let nm = w.grid[jj]
+                if nm == WATER || nm == ICE || nm == SNOW {
+                    // C14: Fe(l) cools to Fe(s); water boils
+                    w.grid[jj] = STEAM
+                    w.life[jj] = 70
+                    w.moved[jj] = 1
+                    put_cell(mut w, i, IRON, 0)
+                    return true
+                }
+            }
+            d += 1
+        }
+        return false
+    }
+    false
+}
+
+// ---------------------------------------------------------------------------
+// Gases: hydrogen, methane, carbon monoxide, chlorine, ammonia, hydrogen chloride
+// ---------------------------------------------------------------------------
+
+pub fn gas_react(mut w: World, x: i32, y: i32, z: i32, i: u64, m: u8) -> bool {
+    if m == HYDROGEN {
+        if touches_hot(w, x, y, z, i) {
+            if has_nb(w, x, y, z, i, CHLORINE) {
+                // B27: H2 + Cl2 -> 2 HCl
+                let _ = convert_nb(mut w, x, y, z, i, CHLORINE, HYDROGEN_CHLORIDE, 0)
+                put_cell(mut w, i, HYDROGEN_CHLORIDE, 0)
+                return true
+            }
+            if has_nb(w, x, y, z, i, OXYGEN) {
+                blast(mut w, x, y, z, 2, 1)
+                return true
+            }
+            put_cell(mut w, i, STEAM, 70)
+            return true
+        }
+        return false
+    }
+    if m == METHANE {
+        if touches_hot(w, x, y, z, i) {
+            put_cell(mut w, i, CO2, 0)
+            if !spawn_air_near(mut w, x, y, z, i, STEAM, 70) {
+                put_cell(mut w, i, STEAM, 70)
+            }
+            return true
+        }
+        return false
+    }
+    if m == CARBON_MONOXIDE {
+        if touches_hot(w, x, y, z, i) {
+            put_cell(mut w, i, CO2, 0)
+            return true
+        }
+        return false
+    }
+    if m == CHLORINE {
+        if touches_hot(w, x, y, z, i) && has_nb(w, x, y, z, i, HYDROGEN) {
+            let _ = convert_nb(mut w, x, y, z, i, HYDROGEN, HYDROGEN_CHLORIDE, 0)
+            put_cell(mut w, i, HYDROGEN_CHLORIDE, 0)
+            return true
+        }
+        if has_nb(w, x, y, z, i, SODIUM) {
+            // B28: 2 Na + Cl2 -> 2 NaCl
+            let _ = convert_nb(mut w, x, y, z, i, SODIUM, SALT, 0)
+            put_cell(mut w, i, SALT, 0)
+            return true
+        }
+        return false
+    }
+    if m == AMMONIA {
+        let d: i32 = 0
+        while d < 6 {
+            let j = nb6(w, x, y, z, i, d)
+            if j >= 0 {
+                let jj = j.to_u64()
+                let nm = w.grid[jj]
+                if nm == ACID || nm == HYDROGEN_CHLORIDE {
+                    // B7 / B17: HCl + NH3 -> NH4Cl
+                    w.grid[jj] = AMMONIUM_CHLORIDE
+                    w.life[jj] = 0
+                    w.moved[jj] = 1
+                    put_cell(mut w, i, AIR, 0)
+                    return true
+                }
+            }
+            d += 1
+        }
+        return false
+    }
+    if m == HYDROGEN_CHLORIDE {
+        let d: i32 = 0
+        while d < 6 {
+            let j = nb6(w, x, y, z, i, d)
+            if j >= 0 {
+                let jj = j.to_u64()
+                let nm = w.grid[jj]
+                if nm == WATER {
+                    // B16: HCl(g) -> HCl(aq)
+                    put_cell(mut w, i, ACID, 0)
+                    return true
+                } else if nm == AMMONIA {
+                    w.grid[jj] = AMMONIUM_CHLORIDE
+                    w.life[jj] = 0
+                    w.moved[jj] = 1
+                    put_cell(mut w, i, AIR, 0)
+                    return true
+                } else if nm == LYE {
+                    w.grid[jj] = SALT
+                    w.life[jj] = 0
+                    w.moved[jj] = 1
+                    put_cell(mut w, i, WATER, 0)
+                    return true
+                } else if nm == LIMESTONE {
+                    w.grid[jj] = CALCIUM_CHLORIDE
+                    w.life[jj] = 0
+                    w.moved[jj] = 1
+                    put_cell(mut w, i, WATER, 0)
+                    if !spawn_air_near(mut w, x, y, z, i, CO2, 0) {
+                        put_cell(mut w, i, CO2, 0)
+                    }
+                    return true
+                } else if nm == BLEACH {
+                    w.grid[jj] = SALT
+                    w.life[jj] = 0
+                    w.moved[jj] = 1
+                    put_cell(mut w, i, WATER, 0)
+                    if !spawn_air_near(mut w, x, y, z, i, CHLORINE, 0) {
+                        put_cell(mut w, i, CHLORINE, 0)
+                    }
+                    return true
+                } else if nm == IRON {
+                    w.grid[jj] = IRON_CHLORIDE
+                    w.life[jj] = 0
+                    w.moved[jj] = 1
+                    put_cell(mut w, i, HYDROGEN, 0)
+                    return true
+                } else if nm == BAKING_SODA {
+                    w.grid[jj] = SALT
+                    w.life[jj] = 0
+                    w.moved[jj] = 1
+                    put_cell(mut w, i, WATER, 0)
+                    if !spawn_air_near(mut w, x, y, z, i, CO2, 0) {
+                        put_cell(mut w, i, CO2, 0)
+                    }
+                    return true
+                } else if nm == QUICKLIME || nm == SLAKED_LIME {
+                    w.grid[jj] = CALCIUM_CHLORIDE
+                    w.life[jj] = 0
+                    w.moved[jj] = 1
+                    put_cell(mut w, i, WATER, 0)
+                    return true
+                }
+            }
+            d += 1
+        }
+        return false
+    }
+    false
+}
+
+// ---------------------------------------------------------------------------
+// Reactive static solids
+// ---------------------------------------------------------------------------
+
+pub fn solid(mut w: World, x: i32, y: i32, z: i32, i: u64, m: u8) {
+    if m == IRON {
+        // C1: 4 Fe + 3 O2 + 6 H2O -> rust (air O2 implicit)
+        if has_nb(w, x, y, z, i, WATER) && (rand(mut w) & 63) == 0 {
+            put_cell(mut w, i, RUST, 0)
+        }
+        return
+    }
+    if m == COPPER {
+        // C2: 2 Cu + O2 -> 2 CuO (needs oxygen and heat)
+        if has_nb(w, x, y, z, i, OXYGEN) && touches_hot(w, x, y, z, i) {
+            put_cell(mut w, i, COPPER_OXIDE, 0)
+        }
+        return
+    }
+    if m == SODIUM {
+        // C3: 2 Na + 2 H2O -> 2 NaOH + H2 + heat
+        if convert_nb(mut w, x, y, z, i, WATER, HYDROGEN, 0) {
+            put_cell(mut w, i, LYE, 0)
+            let _ = spawn_air_near(mut w, x, y, z, i, FIRE, 16)
+        }
+        return
+    }
+    if m == POTASSIUM {
+        // C4: 2 K + 2 H2O -> 2 KOH + H2 + heat
+        if convert_nb(mut w, x, y, z, i, WATER, HYDROGEN, 0) {
+            put_cell(mut w, i, POTASSIUM_HYDROXIDE, 0)
+            let _ = spawn_air_near(mut w, x, y, z, i, FIRE, 16)
+        }
+        return
+    }
+    if m == CALCIUM {
+        // C5: Ca + 2 H2O -> Ca(OH)2 + H2
+        if convert_nb(mut w, x, y, z, i, WATER, HYDROGEN, 0) {
+            put_cell(mut w, i, SLAKED_LIME, 0)
+        }
+        return
+    }
+    if m == QUICKLIME {
+        // C6: CaO + H2O -> Ca(OH)2 + heat
+        if convert_nb(mut w, x, y, z, i, WATER, FIRE, 16) {
+            put_cell(mut w, i, SLAKED_LIME, 0)
+        }
+        return
+    }
+    if m == SLAKED_LIME {
+        // C7: Ca(OH)2 + CO2 -> CaCO3 + H2O
+        if convert_nb(mut w, x, y, z, i, CO2, WATER, 0) {
+            put_cell(mut w, i, LIMESTONE, 0)
+        }
+        return
+    }
+    if m == WAX {
+        // A8 takes precedence when a flame is present; otherwise lava melts wax (C22).
+        if touches_fire(w, x, y, z, i) {
+            ignite(mut w, i, x, y, z, WAX)
+            return
+        }
+        if touches_lava(w, x, y, z, i) {
+            put_cell(mut w, i, LIQUID_WAX, 0)
+        }
+        return
+    }
+    if m == SPONGE {
+        // C24: absorption
+        if convert_nb(mut w, x, y, z, i, WATER, AIR, 0) {
+            put_cell(mut w, i, WET_SPONGE, 0)
+        }
+        return
+    }
+    if m == WET_SPONGE {
+        // C25: drying -> Sponge + Steam
+        if touches_hot(w, x, y, z, i) {
+            put_cell(mut w, i, SPONGE, 0)
+            let _ = spawn_product_near(mut w, x, y, z, i, STEAM, 70)
+        }
+        return
+    }
+    if m == SOAP {
+        // C26: dissolution
+        if has_nb(w, x, y, z, i, WATER) {
+            put_cell(mut w, i, SOAPY_WATER, 0)
+        }
+        return
+    }
+    if m == TNT {
+        // A14: large explosion
+        if touches_hot(w, x, y, z, i) {
+            blast(mut w, x, y, z, 4 + (rand(mut w) & 1).to_i32(), 2)
+            put_cell(mut w, i, FIRE, 0x40 | 0x20 | (2 + (rand(mut w) & 3)).to_u8())
+        }
+        return
+    }
+    if m == MAGNESIUM {
+        // A12: 2 Mg + O2 -> 2 MgO + bright flame
+        if touches_hot(w, x, y, z, i) {
+            put_cell(mut w, i, MAGNESIUM_OXIDE, 0)
+            let _ = spawn_air_near(mut w, x, y, z, i, FIRE, 16)
+        }
+        return
+    }
+    if m == LYE {
+        // C8: Lye + Oil -> Soap + Water
+        if convert_nb(mut w, x, y, z, i, OIL, WATER, 0) {
+            put_cell(mut w, i, SOAP, 0)
+        }
+        return
+    }
+    if m == POTASSIUM_HYDROXIDE {
+        // C9: KOH + Oil -> Soap + Water
+        if convert_nb(mut w, x, y, z, i, OIL, WATER, 0) {
+            put_cell(mut w, i, SOAP, 0)
+        }
+        return
+    }
+    if m == CLAY {
+        // C15 / C16
+        if has_nb(w, x, y, z, i, WATER) {
+            put_cell(mut w, i, MUD, 0)
+            return
+        }
+        if touches_hot(w, x, y, z, i) {
+            put_cell(mut w, i, BRICK, 0)
+        }
+        return
+    }
+    if m == CEMENT {
+        // C18: hydration
+        if has_nb(w, x, y, z, i, WATER) {
+            put_cell(mut w, i, CONCRETE, 0)
+        }
+        return
+    }
+    if m == CARAMEL {
+        // A16: complete combustion
+        if touches_hot(w, x, y, z, i) {
+            ignite(mut w, i, x, y, z, CARAMEL)
+        }
+        return
+    }
+    if m == AMMONIUM_CHLORIDE {
+        // B25: NH4Cl -> NH3 + HCl (thermal decomposition)
+        if touches_hot(w, x, y, z, i) {
+            put_cell(mut w, i, AMMONIA, 0)
+            if !spawn_air_near(mut w, x, y, z, i, HYDROGEN_CHLORIDE, 0) {
+                put_cell(mut w, i, HYDROGEN_CHLORIDE, 0)
+            }
+        }
+        return
+    }
+    if m == SODIUM_ACETATE {
+        // B26: CH3COONa + HCl -> CH3COOH + NaCl
+        if convert_nb(mut w, x, y, z, i, ACID, SALT, 0) {
+            put_cell(mut w, i, VINEGAR, 0)
+        }
+        return
+    }
+}

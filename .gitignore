@@ -1,0 +1,36 @@
+# Blood compiler store / caches
+.blood/
+**/.blood/
+*.profraw
+*.profdata
+
+# Dependencies / runtime
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+*.bak
+*.swp
+
+# Local env / secrets
+.env
+.env.*
+*.local
+
+# Local screenshots / temp / test output
+tmp/
+.tmp/
+screenshots/tmp/
+qa-output/
+coverage/
+docs/screenshots/tmp/
+
+# Editors
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Generated verification output
+scripts/.verify/
+
