@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#06080b" />
+  <meta name="description" content="Elemental Sandbox 3D — a real-time 3D falling-sand chemistry sandbox running on WebGPU with a Blood/WASM simulation core." />
+  <title>Elemental Sandbox 3D</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3CradialGradient id='g' cx='35%25' cy='30%25'%3E%3Cstop offset='0' stop-color='%23ffe2ae'/%3E%3Cstop offset='.45' stop-color='%23f0a53e'/%3E%3Cstop offset='1' stop-color='%233b1c06'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='16' cy='16' r='15' fill='url(%23g)'/%3E%3Cpath d='M16 6l6 10-6 10-6-10z' fill='%23fff7e6' fill-opacity='.85'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./src/ui/hud.css" />
+</head>
+<body>
+  <canvas id="game-canvas" tabindex="0" aria-label="Elemental Sandbox 3D viewport"></canvas>
+
+  <!-- Loading overlay -->
+  <div id="boot-screen" class="boot" role="status" aria-live="polite">
+    <div class="boot-inner">
+      <div class="boot-emblem" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M12 2.5 19 12l-7 9.5L5 12z" fill="#fff7e6" fill-opacity=".9"/><path d="M12 6.5 15.6 12 12 17.5 8.4 12z" fill="#f0a53e"/></svg>
+      </div>
+      <div class="boot-title">ELEMENTAL</div>
+      <div class="boot-sub">Sandbox 3D · 108 materials</div>
+      <div class="boot-bar"><i id="boot-progress"></i></div>
+      <div id="boot-status" class="boot-status">Waking the alchemist's lab…</div>
+      <div class="boot-steps" aria-hidden="true">
+        <span data-step="sim">Simulation</span>
+        <span data-step="gpu">WebGPU</span>
+        <span data-step="scene">Diorama</span>
+        <span data-step="game">Controls</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- WebGPU / boot error panel -->
+  <div id="error-panel" class="error-panel" role="alertdialog" aria-modal="true" aria-labelledby="error-title" hidden>
+    <div class="error-card">
+      <span class="error-badge" id="error-badge">WebGPU unavailable</span>
+      <h2 id="error-title">This sandbox needs WebGPU</h2>
+      <p id="error-message">The browser could not start the WebGPU renderer.</p>
+      <code id="error-detail"></code>
+      <p class="error-hint" id="error-hint">Elemental Sandbox 3D renders a 108-material chemistry grid on WebGPU. Use a recent Chrome, Edge or Opera on Windows, macOS or ChromeOS with hardware acceleration enabled. On Linux or older builds, launch the browser with <b>--enable-unsafe-webgpu</b>. Check <b>chrome://gpu</b> if the problem persists.</p>
+      <div class="error-actions">
+        <button class="btn-primary" type="button" id="error-retry">Reload</button>
+        <button class="btn-ghost" type="button" id="error-dismiss">View page anyway</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud" class="hud">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M12 2.5 19 12l-7 9.5L5 12z" fill="#fff7e6" fill-opacity=".92"/><path d="M12 6.5 15.6 12 12 17.5 8.4 12z" fill="#b85a14"/></svg>
+        </span>
+        <span class="brand-title">
+          <strong>ELEMENTAL</strong>
+          <span>/ SANDBOX 3D</span>
+        </span>
+      </div>
+
+      <div id="hud-hover" class="hover-pill" aria-live="off">Aim at the tank</div>
+
+      <div class="stats" role="status" aria-label="Simulation telemetry">
+        <div class="stat"><span class="stat-label">FPS</span><span class="stat-value" id="hud-fps">—</span></div>
+        <div class="stat"><span class="stat-label">Particles</span><span class="stat-value" id="hud-particles">0</span></div>
+        <div class="stat"><span class="stat-label">Tick</span><span class="stat-value" id="hud-tick">0</span></div>
+        <div class="stat"><span class="stat-label">ms</span><span class="stat-value" id="hud-frame-ms">—</span></div>
+      </div>
+    </header>
+
+    <!-- Left: controls -->
+    <aside class="card card-left glass" aria-label="Controls">
+      <div class="card-head"><span class="card-title">Controls</span><span class="card-sub">Alchemist kit</span></div>
+      <div class="keys">
+        <div class="key-row"><span class="what">Move</span><span class="how"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span></div>
+        <div class="key-row"><span class="what">Look around</span><span class="how"><kbd>Mouse</kbd></span></div>
+        <div class="key-row"><span class="what">Rise / sink</span><span class="how"><kbd>Space</kbd><span class="key-sep">/</span><kbd>C</kbd></span></div>
+        <div class="key-row"><span class="what">Sprint</span><span class="how"><kbd>Shift</kbd></span></div>
+        <div class="key-row"><span class="what">Place material</span><span class="how"><kbd>LMB</kbd></span></div>
+        <div class="key-row"><span class="what">Erase</span><span class="how"><kbd>RMB</kbd></span></div>
+        <div class="key-row"><span class="what">Brush size</span><span class="how"><kbd>Wheel</kbd></span></div>
+        <div class="key-row"><span class="what">Pick material</span><span class="how"><kbd>1</kbd><span class="key-sep">–</span><kbd>9</kbd><kbd>[</kbd><kbd>]</kbd></span></div>
+        <div class="key-row"><span class="what">Reset lab</span><span class="how"><kbd>R</kbd></span></div>
+        <div class="key-row"><span class="what">Pause / resume</span><span class="how"><kbd>P</kbd></span></div>
+        <div class="key-row"><span class="what">Help</span><span class="how"><kbd>H</kbd></span></div>
+      </div>
+      <div class="tool-strip" aria-live="off">
+        <span class="tool-chip">Mat <b id="hud-material-name">Sand</b><b id="hud-material" class="mat-id">#2</b></span>
+        <span class="tool-chip">Brush <b id="hud-brush">1</b></span>
+        <span class="tool-chip">Scene <b id="hud-preset">Empty Tank</b></span>
+      </div>
+    </aside>
+
+    <!-- Right: reactions legend -->
+    <aside class="card card-right glass" aria-label="Reactions legend">
+      <div class="card-head"><span class="card-title">Reactions</span><span class="card-sub" id="reaction-count">Mix &amp; watch</span></div>
+      <div class="reactions" id="reactions-list"></div>
+      <div class="legend-foot"><b>Tip:</b> drop Water on Lava for Stone + Steam, spark Gunpowder or TNT with Fire, pour Acid on Iron or Lye, or drop Sodium in Water. Right-click erases anything except Wall.</div>
+    </aside>
+
+    <div class="crosshair" aria-hidden="true"><i></i></div>
+    <div id="hud-toast" class="toast" role="status" aria-live="polite"></div>
+
+    <!-- Touch layer: shown only on coarse pointers / narrow screens -->
+    <div id="touch-ui" class="touch-ui" aria-label="Touch controls">
+      <div id="touch-stick" class="touch-stick" role="group" aria-label="Movement stick">
+        <span class="touch-stick-ring" aria-hidden="true"></span>
+        <div id="touch-knob" class="touch-knob" aria-hidden="true"></div>
+      </div>
+      <div class="touch-actions" role="group" aria-label="Touch tools">
+        <button class="touch-btn touch-btn-sm" type="button" data-action="brush-down" aria-label="Smaller brush" title="Smaller brush">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 12h12"/></svg>
+        </button>
+        <button class="touch-btn touch-btn-erase" type="button" data-action="touch-erase" aria-pressed="false" aria-label="Toggle erase mode" title="Erase">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 19 4 14.5a2 2 0 0 1 0-2.8l7.7-7.7a2 2 0 0 1 2.8 0L20 9.5a2 2 0 0 1 0 2.8L13.3 19z"/><path d="M9 9.5 15.5 16"/><path d="M8.5 19H20"/></svg>
+          <span>Erase</span>
+        </button>
+        <button class="touch-btn touch-btn-sm" type="button" data-action="brush-up" aria-label="Bigger brush" title="Bigger brush">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 12h12M12 6v12"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Bottom dock -->
+    <footer class="dock">
+      <div class="dock-row">
+        <div class="bar" role="group" aria-label="Scene presets">
+          <span class="bar-label">Presets</span>
+          <button class="pill-btn" type="button" data-preset="diorama" title="The alchemist lab rebuilt with a small starter pile of elements">Alchemist Lab</button>
+          <button class="pill-btn" type="button" data-preset="volcano" title="Lava spills down the cone into the pond — watch steam and stone form">Volcano</button>
+          <button class="pill-btn" type="button" data-preset="geyser" title="Water hits a lava chamber and steam shoots up the stone chimney">Geyser</button>
+          <button class="pill-btn" type="button" data-preset="glacier" title="Ice, meltwater and crystals, with a lava vent melting the glacier foot">Glacier</button>
+          <button class="pill-btn" type="button" data-preset="reactor" title="A torch burns down to an oil ring and a gunpowder core inside a metal bay">Reactor</button>
+          <button class="pill-btn" type="button" data-preset="chemistry" title="16 glass trays, one reaction each: sodium, TNT, thermite, bleach, snow, seeds and more">Chemistry Lab</button>
+        </div>
+        <div class="bar" role="group" aria-label="Actions">
+          <button class="pill-btn danger" type="button" data-action="reset" title="Reset the lab (R)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+            Reset
+          </button>
+          <button class="pill-btn" type="button" id="btn-pause" data-action="pause" aria-pressed="false" title="Pause or resume the simulation (P)">
+            <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+            Pause
+          </button>
+          <button class="pill-btn accent-cyan" type="button" data-action="audio" id="btn-audio" aria-pressed="false" title="Toggle procedural sound (M)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/></svg>
+            Audio
+          </button>
+          <button class="pill-btn" type="button" data-action="photo" title="Save a PNG screenshot">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg>
+            Photo
+          </button>
+          <button class="pill-btn" type="button" data-action="help" title="Open the field guide (H)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 1 1 3.7 2.4c-.8.4-1.2 1-1.2 1.9"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg>
+            Help
+          </button>
+        </div>
+      </div>
+
+      <div class="bar filters-bar" role="group" aria-label="Filter materials">
+        <div id="mat-filters" class="chips"></div>
+        <label class="search-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+          <input id="mat-search" class="mat-search" type="search" placeholder="Search 108 materials…" autocomplete="off" spellcheck="false" aria-label="Search materials" />
+        </label>
+        <span id="mat-count" class="mat-count">108 materials</span>
+      </div>
+      <div id="hotbar" class="hotbar" role="toolbar" aria-label="Materials"></div>
+      <div id="hotbar-empty" class="hotbar-empty" hidden>No materials match — clear the search or pick All.</div>
+    </footer>
+  </div>
+
+  <!-- Help overlay -->
+  <div id="help-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
+    <div class="help-card">
+      <div class="help-head">
+        <div>
+          <div class="help-eyebrow">Field guide</div>
+          <h2 id="help-title">How to play Elemental Sandbox 3D</h2>
+        </div>
+        <button class="help-close" type="button" data-action="close-help" aria-label="Close help">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="help-grid">
+        <div class="help-col">
+          <h3>Move</h3>
+          <p><b>Click the scene</b> to capture the mouse, then look around freely. <b>W A S D</b> glides, <b>Space</b> rises, <b>C</b> sinks and <b>Shift</b> sprints. Press <b>Esc</b> to release the mouse and use the HUD.</p>
+          <p>The amber dot in the centre is your crosshair — the brush lands wherever it points.</p>
+        </div>
+        <div class="help-col">
+          <h3>Build</h3>
+          <p><b>Left click / hold</b> places the selected material at the crosshair. <b>Right click / hold</b> erases (Wall is indestructible). The <b>mouse wheel</b> grows or shrinks the brush from 0 to 5.</p>
+          <p>The hotbar holds all <b>108 materials</b> — scroll it sideways, or narrow it with the <b>Powders / Liquids / Gases / Solids / Energy</b> chips and the <b>search box</b>. Cycle with <b>[</b> and <b>]</b>, or use the nine quick slots: <b>1</b> Sand, <b>2</b> Water, <b>3</b> Lava, <b>4</b> Stone, <b>5</b> Wood, <b>6</b> Fire, <b>7</b> Gunpowder, <b>8</b> Acid, <b>9</b> Ice. <b>R</b> resets the scene, <b>P</b> pauses, <b>M</b> toggles sound, <b>H</b> opens this guide.</p>
+        </div>
+        <div class="help-col">
+          <h3>Experiment</h3>
+          <p><b>108 materials</b> with real, balanced reactions: <b>Water + Lava</b> makes Stone and Steam; <b>Lava + Sand</b> fuses Glass; <b>Wood + Fire</b> gives CO₂ + Steam + Ash; <b>Gunpowder + Fire</b> gives N₂ + CO₂ + K₂S; <b>TNT + Fire</b> gives N₂ + Steam + CO; <b>Thermite + Fire</b> gives Molten Iron + Slag.</p>
+          <p><b>Acid + Iron</b> makes FeCl₂ + Hydrogen, <b>Acid + Lye</b> makes Salt + Water, <b>Vinegar + Baking Soda</b> fizzes Sodium Acetate + CO₂, <b>Lye + Oil</b> makes Soap + Water, <b>Sodium + Water</b> erupts in fire, and <b>Iron + Water + Oxygen</b> rusts. Inert materials like Gold, Uranium and Sand stay unchanged. Hover any hotbar slot for its reaction.</p>
+        </div>
+      </div>
+      <div class="help-touch">
+        <div class="help-touch-head">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>
+          <span>On phone &amp; tablet</span>
+        </div>
+        <div class="help-touch-grid">
+          <span><b>Left stick</b> move &amp; rise</span>
+          <span><b>Drag the scene</b> look around</span>
+          <span><b>Tap the scene</b> place material</span>
+          <span><b>Erase</b> toggle removes cells</span>
+          <span><b>− / +</b> brush size</span>
+          <span><b>Hotbar</b> swipe sideways, tap a chip to filter</span>
+        </div>
+      </div>
+      <div class="help-tip"><b>Try this:</b> pick <b>Lava</b>, pour a small pool, then switch to <b>Water</b> and drop it on top — watch the steam rise and the stone crust form. Then search <b>TNT</b> or <b>Sodium</b> in the hotbar and see what Fire and Water really do to them.</div>
+    </div>
+  </div>
+
+  <script type="module" src="./host.js"></script>
+</body>
+</html>
