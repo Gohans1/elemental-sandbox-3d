@@ -1,0 +1,266 @@
+namespace app;
+
+// GPU side of the effects layer: pipelines, buffers, bind groups, post distortion + particle draw.
+// Simulation lives in sim.api_fx_*; this module uploads particles/frame uniforms and draws.
+
+pub const FX_MAX_HEAT: u32 = 16;
+pub const FX_MAX_WAVES: u32 = 8;
+pub const FX_FRAME_FLOATS: u32 = 156;
+pub const FX_PARTICLE_FLOATS: u32 = 20;
+pub const FX_FRAME_BLOCK_FLOATS: u32 = 128;
+
+pub fn fxgpu_new() -> FxGpu {
+    FxGpu {
+        ready: false,
+        mobile: false,
+        capacity: 2048,
+        max_heat: 16,
+        max_waves: 8,
+        spawn_budget: 64,
+        rate_q16: 65536,
+        bgl: 0,
+        layout: 0,
+        post_pipeline: 0,
+        alpha_pipeline: 0,
+        add_pipeline: 0,
+        frame_buf: 0,
+        particle_buf: 0,
+        sampler: 0,
+        fallback_tex: 0,
+        fallback_view: 0,
+        src_tex: 0,
+        src_view: 0,
+        bind_group: 0,
+        width: 1,
+        height: 1,
+        dpr: 1.0,
+        particle_count: 0,
+        heat_count: 0,
+        wave_count: 0,
+        explosions: 0,
+        trauma: 0.0,
+        flash: 0.0,
+        ca_pulse: 0.0,
+        flash_kind: 0,
+        frame_data: [0.0; 156],
+        last_tick: 0,
+        has_last_tick: false,
+        cam: [0.0; 16],
+        particles: Vec.filled<f32>(2048u64 * 20u64, 0.0),
+        frame_block: [0.0; 128],
+        stats: [0u32; 8],
+        init_error: "",
+    }
+}
+
+fn fxgpu_rebuild_bg(mut f: FxGpu) needs { Host } {
+    if f.bind_group != 0 {
+        Host.wgpu_destroy_bg(f.bind_group)
+    }
+    let tex_view = if f.src_tex != 0 { f.src_view } else { f.fallback_view }
+    let entries: [u32; 12] = [
+        0, 0, f.frame_buf,
+        1, 1, tex_view,
+        2, 2, f.sampler,
+        3, 0, f.particle_buf,
+    ]
+    f.bind_group = Host.wgpu_create_bg(f.bgl, entries)
+}
+
+pub fn fxgpu_init(mut f: FxGpu, format: u32, mobile: bool) -> bool needs { Host } {
+    f.mobile = mobile
+    if mobile {
+        f.capacity = 512
+        f.max_heat = 8
+        f.max_waves = 4
+        f.spawn_budget = 20
+        f.rate_q16 = 29491
+    } else {
+        f.capacity = 2048
+        f.max_heat = 16
+        f.max_waves = 8
+        f.spawn_budget = 64
+        f.rate_q16 = 65536
+    }
+    f.particles = Vec.filled<f32>(f.capacity.to_u64() * 20u64, 0.0)
+
+    let shader = Host.wgpu_create_shader(std.bytes.of_str(EFFECTS_WGSL))
+    let bgl_entries: [u32; 16] = [
+        0, 3, 0, 0,
+        1, 2, 3, 0,
+        2, 2, 4, 0,
+        3, 1, 1, 0,
+    ]
+    f.bgl = Host.wgpu_create_bgl(bgl_entries)
+    let bgls: [u32; 1] = [f.bgl]
+    f.layout = Host.wgpu_create_pl(bgls)
+
+    let vs = std.bytes.of_str("vs")
+    let post_fs = std.bytes.of_str("post_fs")
+    let pvs_alpha = std.bytes.of_str("pvs_alpha")
+    let pfs_alpha = std.bytes.of_str("pfs_alpha")
+    let pvs_add = std.bytes.of_str("pvs_add")
+    let pfs_add = std.bytes.of_str("pfs_add")
+    f.post_pipeline = Host.wgpu_create_pipeline(shader, vs, post_fs, f.layout, format, 0, 0)
+    f.alpha_pipeline = Host.wgpu_create_pipeline(shader, pvs_alpha, pfs_alpha, f.layout, format, 1, 0)
+    f.add_pipeline = Host.wgpu_create_pipeline(shader, pvs_add, pfs_add, f.layout, format, 2, 0)
+
+    f.frame_buf = Host.wgpu_create_buffer(624, 72)
+    f.particle_buf = Host.wgpu_create_buffer(f.capacity * 80, 136)
+    f.sampler = Host.wgpu_create_sampler(1, 1, 0, 0)
+    f.fallback_tex = Host.wgpu_create_texture(1, 1, 1, 6)
+    f.fallback_view = Host.wgpu_create_view(f.fallback_tex)
+    let clear: [u8; 4] = [0, 0, 0, 255]
+    Host.wgpu_write_texture(f.fallback_tex, clear, 4, 1, 1)
+
+    f.src_tex = 0
+    f.src_view = 0
+    f.bind_group = 0
+    fxgpu_rebuild_bg(mut f)
+    f.ready = true
+    return true
+}
+
+pub fn fxgpu_resize(mut f: FxGpu, w: u32, h: u32, dpr: f32) {
+    f.width = std.num.max(1u32, w)
+    f.height = std.num.max(1u32, h)
+    f.dpr = dpr
+}
+
+pub fn fxgpu_update(mut f: FxGpu, sim_h: u64, dt: f32, time: f32, cam: CameraView, width: u32, height: u32) needs { Host } {
+    if !f.ready { return }
+    let tick = sim.api_tick(sim_h)
+    if f.has_last_tick && tick < f.last_tick {
+        sim.api_fx_reset_mem(sim_h)
+    }
+    f.last_tick = tick
+    f.has_last_tick = true
+
+    let dt_us = std.f32.max(0.0, std.f32.round(dt * 1000000.0)).to_u32()
+    let time_ms = std.f32.max(0.0, std.f32.round(time * 1000.0)).to_u32()
+    let count = sim.api_fx_update_mem(sim_h, dt_us, time_ms, f.max_heat, f.max_waves, f.spawn_budget, f.rate_q16)
+
+    let tan_half = std.f32.tan(cam.fov_y * 0.5)
+    f.cam[0] = cam.pos[0]
+    f.cam[1] = cam.pos[1]
+    f.cam[2] = cam.pos[2]
+    f.cam[3] = tan_half
+    f.cam[4] = cam.right[0]
+    f.cam[5] = cam.right[1]
+    f.cam[6] = cam.right[2]
+    f.cam[7] = 0.0
+    f.cam[8] = cam.up[0]
+    f.cam[9] = cam.up[1]
+    f.cam[10] = cam.up[2]
+    f.cam[11] = 0.0
+    f.cam[12] = cam.forward[0]
+    f.cam[13] = cam.forward[1]
+    f.cam[14] = cam.forward[2]
+    f.cam[15] = 0.0
+
+    let packed = sim.api_fx_project_mem(sim_h, width, height, f.cam)
+    f.heat_count = std.num.min(packed & 0xFFFF, f.max_heat)
+    f.wave_count = std.num.min((packed >> 16) & 0xFFFF, f.max_waves)
+
+    sim.api_fx_copy_frame(sim_h, mut f.frame_block)
+    let i: u32 = 0
+    while i < 128 {
+        f.frame_data[28 + i] = f.frame_block[i]
+        i += 1
+    }
+
+    let live = std.num.min(count, f.capacity)
+    f.particle_count = live
+    if live > 0 {
+        sim.api_fx_copy_particles(sim_h, mut f.particles.view_of_mut())
+        Host.wgpu_write_buffer_f32(f.particle_buf, 0, f.particles.view_of())
+    }
+
+    sim.api_fx_stats(sim_h, mut f.stats)
+    f.explosions = f.stats[3]
+    f.trauma = std.f32.from_bits(f.stats[4])
+    f.flash = std.f32.from_bits(f.stats[5])
+    f.ca_pulse = std.f32.from_bits(f.stats[6])
+}
+
+pub fn fxgpu_render(mut f: FxGpu, swap_view: u32, src_tex: u32, src_view: u32, cam: CameraView, time: f32, width: u32, height: u32) needs { Host } {
+    if !f.ready { return }
+    if src_tex != f.src_tex {
+        f.src_tex = src_tex
+        f.src_view = src_view
+        fxgpu_rebuild_bg(mut f)
+    }
+    let w = std.num.max(1u32, width)
+    let h = std.num.max(1u32, height)
+    let aspect = w.to_f32() / h.to_f32()
+    let t = time
+    let tr = f.trauma * f.trauma
+    let shx = tr * 0.016 * (std.f32.sin(t * 47.3) + 0.5 * std.f32.sin(t * 89.1 + 1.3))
+    let shy = tr * 0.016 * (std.f32.cos(t * 53.7) + 0.5 * std.f32.sin(t * 97.3 + 2.1))
+    let is_hyd = f.flash_kind == 2
+
+    f.frame_data[0] = w.to_f32()
+    f.frame_data[1] = h.to_f32()
+    f.frame_data[2] = t
+    f.frame_data[3] = aspect
+    f.frame_data[4] = shx
+    f.frame_data[5] = shy
+    f.frame_data[6] = if is_hyd { 0.92 } else { 1.0 }
+    f.frame_data[7] = if is_hyd { 0.95 } else { 0.86 }
+    f.frame_data[8] = if is_hyd { 1.0 } else { 0.66 }
+    f.frame_data[9] = f.flash
+    f.frame_data[10] = f.ca_pulse
+    f.frame_data[11] = 1.0
+    let tan_half = std.f32.tan(cam.fov_y * 0.5)
+    f.frame_data[12] = cam.pos[0]
+    f.frame_data[13] = cam.pos[1]
+    f.frame_data[14] = cam.pos[2]
+    f.frame_data[15] = tan_half
+    f.frame_data[16] = cam.right[0]
+    f.frame_data[17] = cam.right[1]
+    f.frame_data[18] = cam.right[2]
+    f.frame_data[19] = 0.0
+    f.frame_data[20] = cam.up[0]
+    f.frame_data[21] = cam.up[1]
+    f.frame_data[22] = cam.up[2]
+    f.frame_data[23] = 0.0
+    f.frame_data[24] = cam.forward[0]
+    f.frame_data[25] = cam.forward[1]
+    f.frame_data[26] = cam.forward[2]
+    f.frame_data[27] = 0.0
+
+    let hi = f.heat_count
+    while hi < 16 {
+        f.frame_data[28 + hi * 4 + 3] = 0.0
+        hi += 1
+    }
+    let wi = f.wave_count
+    while wi < 8 {
+        f.frame_data[28 + 64 + wi * 4 + 3] = 0.0
+        wi += 1
+    }
+    Host.wgpu_write_buffer_f32(f.frame_buf, 0, f.frame_data)
+
+    if src_tex != 0 {
+        Host.wgpu_begin_pass(swap_view, 0, 0.0, 0.0, 0.0, 1.0)
+        Host.wgpu_set_pipeline(f.post_pipeline)
+        Host.wgpu_set_bind_group(0, f.bind_group)
+        Host.wgpu_draw(3, 1)
+        Host.wgpu_end_pass()
+    }
+    if f.particle_count > 0 {
+        Host.wgpu_begin_pass(swap_view, 1, 0.0, 0.0, 0.0, 1.0)
+        Host.wgpu_set_bind_group(0, f.bind_group)
+        Host.wgpu_set_pipeline(f.alpha_pipeline)
+        Host.wgpu_draw(6, f.particle_count)
+        Host.wgpu_set_pipeline(f.add_pipeline)
+        Host.wgpu_draw(6, f.particle_count)
+        Host.wgpu_end_pass()
+    }
+}
+
+pub fn fxgpu_explode(mut f: FxGpu, sim_h: u64, x: f32, y: f32, z: f32, power: f32, kind: u32) -> u32 {
+    if !f.ready { return 0 }
+    f.flash_kind = kind
+    sim.api_fx_explode_mem(sim_h, x, y, z, power, kind)
+}

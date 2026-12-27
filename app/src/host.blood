@@ -1,7 +1,7 @@
 namespace app;
 
 // Browser host imports (docs/HOST_ABI.md). Implemented by web/host.js; no game logic there.
-// Every [u8] parameter crosses the C ABI as (ptr, len) in wasm memory.
+// Every [u8]/[f32]/[u32] parameter crosses the C ABI as (ptr, len) in wasm memory (len = element count).
 
 extern service Host {
     // WebGPU
@@ -17,6 +17,8 @@ extern service Host {
     fn wgpu_create_pipeline(shader: u32, vs: [u8], fs: [u8], layout: u32, format: u32, blend: u32, cull: u32) -> u32 = "wgpu_create_pipeline"
     fn wgpu_create_bg(layout: u32, entries: [u32]) -> u32 = "wgpu_create_bg"
     fn wgpu_write_buffer(buf: u32, offset: u32, data: [u8]) = "wgpu_write_buffer"
+    fn wgpu_write_buffer_f32(buf: u32, offset: u32, data: [f32]) = "wgpu_write_buffer_f32"
+    fn wgpu_write_buffer_u32(buf: u32, offset: u32, data: [u32]) = "wgpu_write_buffer_u32"
     fn wgpu_write_texture(tex: u32, data: [u8], bytes_per_row: u32, w: u32, h: u32) = "wgpu_write_texture"
     fn wgpu_begin_frame() -> u32 = "wgpu_begin_frame"
     fn wgpu_begin_pass(target: u32, load_op: u32, r: f32, g: f32, b: f32, a: f32) = "wgpu_begin_pass"
@@ -66,7 +68,8 @@ extern service Host {
     fn dom_focus(el: u32) = "dom_focus"
     fn dom_blur(el: u32) = "dom_blur"
     fn dom_scroll_left(el: u32, x: u32) = "dom_scroll_left"
-    fn dom_measure(el: u32, out: [f32]) = "dom_measure"
+    fn dom_measure(el: u32) -> u32 = "dom_measure"
+    fn dom_measure_get(i: u32) -> f32 = "dom_measure_get"
     fn dom_body_class(name: [u8], on: u32) = "dom_body_class"
     fn dom_pointer_lock(on: u32) = "dom_pointer_lock"
     fn dom_pointer_locked() -> u32 = "dom_pointer_locked"
@@ -74,8 +77,10 @@ extern service Host {
     fn dom_reload() = "dom_reload"
     fn dom_set_timeout(ms: u32, kind: u32) = "dom_set_timeout"
     fn dom_raf() = "dom_raf"
-    fn dom_viewport(out: [f32]) = "dom_viewport"
+    fn dom_viewport(i: u32) -> f32 = "dom_viewport"
     fn dom_canvas() -> u32 = "dom_canvas"
+    fn dom_document() -> u32 = "dom_document"
+    fn dom_window() -> u32 = "dom_window"
 
     // Audio
     fn audio_unlock() -> u32 = "audio_unlock"
@@ -85,6 +90,7 @@ extern service Host {
 
     // Misc
     fn host_log(level: u32, msg: [u8]) = "host_log"
+    fn host_now_ms() -> f64 = "host_now_ms"
     fn host_storage_get(key: [u8], out: [u8]) -> u32 = "host_storage_get"
     fn host_storage_set(key: [u8], val: [u8]) = "host_storage_set"
 }

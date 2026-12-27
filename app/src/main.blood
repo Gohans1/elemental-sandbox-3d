@@ -1,14 +1,452 @@
 namespace app;
 
+// App entry points: boot, frame loop, event dispatch, debug snapshot.
+// All game logic lives in the sibling modules (render, fx_gpu, ui, audio, game) and in elemental-sim.
+
 @export("app_root")
 pub fn root() -> u32 { 0x454C454D }
 
+fn app_new(seed: u32, gpu_status: u32) -> App {
+    App {
+        sim: 0u64,
+        gpu_status,
+        gpu_format: 0u32,
+        gpu_info: "",
+        render: render_new(),
+        fx: fxgpu_new(),
+        ui: ui_new(),
+        game: game_new(),
+        audio: audio_new(),
+        ready: false,
+        boot_ms: 0.0,
+        started_at: 0.0,
+        fps: 0.0,
+        frame_ms: 0.0,
+        grid: std.Vec.filled<u8>(sim.N, 0u8),
+        grid_tick: 0u64,
+        grid_preset: 0u32,
+        sim_acc: 0.0,
+        last_now: 0.0,
+        has_last_now: false,
+        hud_timer: 0.0,
+        fps_window: 0.0,
+        fps_frames: 0u32,
+        time: 0.0,
+        frame_count: 0u64,
+        photo_pending: false,
+        error_msg: "",
+        mat_buf_floats: std.Vec.filled<f32>(MAT_COUNT.to_u64() * 12u64, 0.0),
+        counts_tmp: [0u32; 108],
+    }
+}
+
 @export("app_boot")
-pub fn boot(seed: u32, gpu_status: u32) -> u32 needs { Host } {
-    let msg = "boot ok"
-    let b = std.bytes.of_str(msg)
-    Host.host_log(0u32, b)
-    let h = sim.init(seed)
-    if h == 0u64 { return 1u32 }
-    0u32
+pub fn boot(seed: u32, gpu_status: u32) -> u64 needs { Host } {
+    let app = app_new(seed, gpu_status)
+    let handle = std.hot.box_new<App>(app)
+    if handle == 0u64 { return 0u64 }
+    std.hot.with_box_mut<App, ()>(handle, { a => app_boot_state(mut a) })
+    handle
+}
+
+fn app_boot_state(mut a: App) needs { Host } {
+    a.started_at = Host.host_now_ms()
+    a.gpu_format = Host.wgpu_format()
+
+    let info_buf: [u8; 256] = [0u8; 256]
+    let info_n = Host.wgpu_info(info_buf)
+    let info = std.text.from_utf8_slice(info_buf[0..info_n.to_u64()]) ?? ""
+    a.gpu_info = info.clone()
+
+    let vp0 = Host.dom_viewport(0u32)
+    let vp1 = Host.dom_viewport(1u32)
+    let vp2 = Host.dom_viewport(2u32)
+    let vp3 = Host.dom_viewport(3u32)
+    let vp4 = Host.dom_viewport(4u32)
+    let vp6 = Host.dom_viewport(6u32)
+    let vp7 = Host.dom_viewport(7u32)
+
+    ui_init(mut a.ui)
+    bind_events(mut a)
+    ui_set_boot(mut a.ui, "Loading simulation core — 108 materials…", 12.0, 0)
+
+    a.sim = sim.api_init(0xE1E3E17A)
+    if a.sim == 0u64 {
+        ui_show_error(mut a.ui, "Simulation core", "The simulation core failed to load", "sim.api_init returned no world.", "")
+        return
+    }
+    ui_set_boot(mut a.ui, "Simulation online — 80×56×80 grid · 108 materials", 34.0, 1)
+
+    if a.gpu_status != 0u32 {
+        let detail = if a.gpu_status == 1u32 { "navigator.gpu is not available in this browser." }
+            else if a.gpu_status == 2u32 { "No compatible WebGPU adapter was found." }
+            else if a.gpu_status == 3u32 { "The WebGPU device could not be created." }
+            else { "canvas.getContext(\"webgpu\") returned null." }
+        ui_show_error(mut a.ui, "WebGPU unavailable", "This sandbox needs WebGPU", "The browser could not start the WebGPU renderer, so the 3D view cannot be drawn.", detail)
+        return
+    }
+
+    ui_set_boot(mut a.ui, "Compiling WebGPU pipeline…", 58.0, 2)
+    let ok = render_init(mut a.render, a.gpu_format, info, vp3.to_u32(), vp4.to_u32(), vp6.to_u32(), vp7.to_u32())
+    if !ok {
+        ui_show_error(mut a.ui, "WebGPU unavailable", "This sandbox needs WebGPU", "The WebGPU renderer could not be initialized.", a.render.init_error)
+        return
+    }
+    let mobile = a.render.profile != 0u8
+    fxgpu_init(mut a.fx, a.gpu_format, mobile)
+    render_resize(mut a.render, vp0, vp1, vp2)
+    fxgpu_resize(mut a.fx, vp0.to_u32(), vp1.to_u32(), vp2)
+    render_set_dims(mut a.render, sim.W, sim.H, sim.D)
+
+    ui_set_boot(mut a.ui, "Building the alchemist's lab…", 80.0, 3)
+    sim.api_scene_preset(a.sim, 0u32)
+    sim.api_fx_init_mem(a.sim)
+    sim.api_copy_grid_slice(a.sim, mut a.grid.view_of_mut())
+    render_update_grid(mut a.render, a.grid.view_of())
+    a.grid_tick = sim.api_tick(a.sim)
+    a.grid_preset = 0u32
+
+    let touch = vp3 > 0.5 || (vp4 > 0.5 && vp6 > 0.5)
+    game_init(mut a.game, a.sim, sim.W, sim.H, sim.D, touch, false)
+    game_start(mut a.game, mut a.ui, mut a.audio)
+    ui_set_selected(mut a.ui, a.game.selected)
+    ui_set_brush(mut a.ui, a.game.brush)
+    ui_set_paused(mut a.ui, false)
+    ui_set_audio(mut a.ui, false)
+    ui_set_preset_active(mut a.ui, 0u32)
+    ui_set_boot(mut a.ui, "Lighting the braziers…", 94.0, 3)
+
+    // First frame behind the boot screen so the canvas is never blank.
+    game_update(mut a.game, mut a.ui, mut a.audio, 0.0)
+    fxgpu_update(mut a.fx, a.sim, 0.0, 0.0, a.game.view, a.render.render_w, a.render.render_h)
+    render_frame(mut a.render, mut a.fx, a.sim, a.game.view, a.game.sel, 0.0, 0.0)
+
+    a.ready = true
+    a.boot_ms = Host.host_now_ms() - a.started_at
+    ui_hide_boot(mut a.ui)
+    sync_hud(mut a)
+    Host.dom_raf()
+}
+
+fn bind_events(mut a: App) needs { Host } {
+    let canvas = a.ui.canvas
+    if canvas == 0u32 { canvas = Host.dom_canvas() }
+    let doc = Host.dom_document()
+    let win = Host.dom_window()
+    if canvas != 0u32 {
+        Host.dom_listen(canvas, "mousedown", EV_MOUSE_DOWN, 0u32)
+        Host.dom_listen(canvas, "wheel", EV_WHEEL, 3u32)
+        Host.dom_listen(canvas, "contextmenu", 0u32, 1u32)
+        Host.dom_listen(canvas, "pointerdown", EV_POINTER_DOWN, 5u32)
+        Host.dom_listen(canvas, "pointermove", EV_POINTER_MOVE, 1u32)
+        Host.dom_listen(canvas, "pointerup", EV_POINTER_UP, 5u32)
+        Host.dom_listen(canvas, "pointercancel", EV_POINTER_CANCEL, 1u32)
+    }
+    if doc != 0u32 {
+        Host.dom_listen(doc, "mousemove", EV_MOUSE_MOVE, 0u32)
+        Host.dom_listen(doc, "mouseup", EV_MOUSE_UP, 0u32)
+        Host.dom_listen(doc, "keydown", EV_KEY_DOWN, 0u32)
+        Host.dom_listen(doc, "keyup", EV_KEY_UP, 0u32)
+        Host.dom_listen(doc, "pointerlockchange", EV_LOCK_CHANGE, 0u32)
+        Host.dom_listen(doc, "visibilitychange", EV_VISIBILITY, 0u32)
+        Host.dom_listen(doc, "click", EV_CLICK, 0u32)
+    }
+    if win != 0u32 {
+        Host.dom_listen(win, "blur", EV_BLUR, 0u32)
+        Host.dom_listen(win, "resize", EV_RESIZE, 0u32)
+    }
+    if a.ui.mat_search != 0u32 {
+        Host.dom_listen(a.ui.mat_search, "input", EV_INPUT, 0u32)
+    }
+    if a.ui.touch_stick != 0u32 {
+        Host.dom_listen(a.ui.touch_stick, "pointerdown", EV_STICK_DOWN, 5u32)
+        Host.dom_listen(a.ui.touch_stick, "pointermove", EV_STICK_MOVE, 1u32)
+        Host.dom_listen(a.ui.touch_stick, "pointerup", EV_STICK_UP, 5u32)
+        Host.dom_listen(a.ui.touch_stick, "pointercancel", EV_STICK_CANCEL, 1u32)
+        Host.dom_listen(a.ui.touch_stick, "lostpointercapture", EV_STICK_LOST, 0u32)
+    }
+}
+
+@export("app_frame")
+pub fn frame(handle: u64, now_ms: f64) -> u32 needs { Host } {
+    std.hot.with_box_mut<App, u32>(handle, { a => app_frame_state(mut a, now_ms) })
+}
+
+fn app_frame_state(mut a: App, now_ms: f64) -> u32 needs { Host } {
+    if !a.ready { return 0u32 }
+    Host.dom_raf()
+
+    let raw_dt = if a.has_last_now { (now_ms - a.last_now) / 1000.0 } else { 0.016 }
+    a.last_now = now_ms
+    a.has_last_now = true
+    let dt = std.f32.clamp(raw_dt.to_f32(), 0.0, 0.05).to_f64()
+    let t0 = Host.host_now_ms()
+
+    let tick = sim.api_tick(a.sim)
+    let preset = a.game.preset_idx
+    if !a.game.paused {
+        a.sim_acc = std.f32.min((a.sim_acc + dt).to_f32(), 1.0 / 30.0).to_f64()
+        while a.sim_acc >= 1.0 / 60.0 {
+            sim.api_step(a.sim, 1u32)
+            a.sim_acc -= 1.0 / 60.0
+        }
+        sim.api_copy_grid_slice(a.sim, mut a.grid.view_of_mut())
+        render_update_grid(mut a.render, a.grid.view_of())
+        a.grid_tick = sim.api_tick(a.sim)
+        a.grid_preset = preset
+    } else {
+        a.sim_acc = 0.0
+        if a.grid_tick != tick || a.grid_preset != preset {
+            sim.api_copy_grid_slice(a.sim, mut a.grid.view_of_mut())
+            render_update_grid(mut a.render, a.grid.view_of())
+            a.grid_tick = tick
+            a.grid_preset = preset
+        }
+    }
+
+    game_update(mut a.game, mut a.ui, mut a.audio, dt.to_f32())
+    a.time = now_ms / 1000.0
+    fxgpu_update(mut a.fx, a.sim, dt.to_f32(), a.time.to_f32(), a.game.view, a.render.render_w, a.render.render_h)
+    render_frame(mut a.render, mut a.fx, a.sim, a.game.view, a.game.sel, a.time.to_f32(), now_ms)
+
+    if a.photo_pending {
+        a.photo_pending = false
+        Host.dom_set_timeout(0u32, EV_TIMEOUT_PHOTO)
+    }
+
+    audio_frame(mut a.audio, dt.to_f32())
+
+    let t1 = Host.host_now_ms()
+    a.frame_ms = a.frame_ms + ((t1 - t0) - a.frame_ms) * 0.08
+
+    a.fps_window += raw_dt
+    a.fps_frames += 1u32
+    if a.fps_window >= 0.25 {
+        a.fps = a.fps_frames.to_f64() / a.fps_window
+        a.fps_window = 0.0
+        a.fps_frames = 0u32
+    }
+
+    a.hud_timer += dt
+    if a.hud_timer >= 0.2 {
+        a.hud_timer = 0.0
+        sync_hud(mut a)
+    }
+    a.frame_count += 1u64
+    1u32
+}
+
+fn sync_hud(mut a: App) needs { Host } {
+    sim.api_count_all_slice(a.sim, mut a.counts_tmp)
+    let total: u32 = 0u32
+    let i: u32 = 1u32
+    while i < 108u32 {
+        total += a.counts_tmp[i]
+        i += 1u32
+    }
+    ui_set_stats(mut a.ui, a.fps.to_f32(), total, sim.api_tick(a.sim), a.frame_ms.to_f32())
+    if a.game.sel.hit {
+        ui_set_hover(mut a.ui, true, a.game.sel.mat, a.game.sel.hit_x, a.game.sel.hit_y, a.game.sel.hit_z)
+    } else {
+        ui_set_hover(mut a.ui, false, 0u32, 0i32, 0i32, 0i32)
+    }
+    ui_set_paused(mut a.ui, a.game.paused)
+    ui_set_selected(mut a.ui, a.game.selected)
+    ui_set_brush(mut a.ui, a.game.brush)
+}
+
+@export("app_event")
+pub fn event(handle: u64, kind: u32, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64) needs { Host } {
+    std.hot.with_box_mut<App, ()>(handle, { app => app_event_state(mut app, kind, a, b, c, d, e, f) })
+}
+
+fn app_event_state(mut app: App, kind: u32, a: f64, b: f64, c: f64, d: f64, e: f64, f: f64) needs { Host } {
+    if !app.ready { return }
+    if kind == EV_POINTER_DOWN {
+        game_pointer_down(mut app.game, mut app.audio, a.to_f32(), b.to_f32(), e.to_u32(), f)
+    } else if kind == EV_POINTER_MOVE {
+        game_pointer_move(mut app.game, a.to_f32(), b.to_f32(), f)
+    } else if kind == EV_POINTER_UP {
+        game_pointer_up(mut app.game, mut app.ui, mut app.audio, a.to_f32(), b.to_f32(), f)
+    } else if kind == EV_POINTER_CANCEL {
+        game_pointer_cancel(mut app.game, f)
+    } else if kind == EV_MOUSE_DOWN {
+        game_mouse_down(mut app.game, mut app.audio, c.to_u32())
+    } else if kind == EV_MOUSE_MOVE {
+        game_mouse_move(mut app.game, a.to_f32(), b.to_f32())
+    } else if kind == EV_MOUSE_UP {
+        game_mouse_up(mut app.game, c.to_u32())
+    } else if kind == EV_WHEEL {
+        game_wheel(mut app.game, mut app.ui, a.to_f32())
+    } else if kind == EV_KEY_DOWN {
+        game_key_down(mut app.game, mut app.ui, mut app.audio, a.to_u32(), b.to_u32(), c.to_u32())
+    } else if kind == EV_KEY_UP {
+        game_key_up(mut app.game, a.to_u32())
+    } else if kind == EV_CLICK {
+        handle_click(mut app, a.to_u32())
+    } else if kind == EV_INPUT {
+        if a.to_u32() == app.ui.mat_search && app.ui.mat_search != 0u32 {
+            let buf: [u8; 128] = [0u8; 128]
+            let n = Host.dom_get_value(app.ui.mat_search, buf)
+            let q = std.text.from_utf8_slice(buf[0..n.to_u64()]) ?? ""
+            ui_set_query(mut app.ui, q)
+        }
+    } else if kind == EV_RESIZE {
+        render_resize(mut app.render, a.to_f32(), b.to_f32(), c.to_f32())
+        fxgpu_resize(mut app.fx, a.to_u32(), b.to_u32(), c.to_f32())
+    } else if kind == EV_LOCK_CHANGE {
+        game_lock_change(mut app.game, a != 0.0)
+    } else if kind == EV_VISIBILITY {
+        game_release_inputs(mut app.game)
+        app.has_last_now = false
+    } else if kind == EV_BLUR {
+        game_release_inputs(mut app.game)
+    } else if kind == EV_TIMEOUT {
+        ui_on_timeout(mut app.ui)
+    } else if kind == EV_TIMEOUT_BOOT {
+        ui_on_timeout_boot(mut app.ui)
+    } else if kind == EV_TIMEOUT_PHOTO {
+        Host.dom_canvas_to_blob()
+    } else if kind == EV_STICK_DOWN {
+        game_stick_down(mut app.game, mut app.audio, a.to_f32(), b.to_f32(), e.to_u32(), f)
+    } else if kind == EV_STICK_MOVE {
+        game_stick_move(mut app.game, a.to_f32(), b.to_f32(), f)
+    } else if kind == EV_STICK_UP || kind == EV_STICK_CANCEL || kind == EV_STICK_LOST {
+        game_stick_up(mut app.game, f)
+    } else if kind == EV_PHOTO {
+        ui_toast(mut app.ui, if a != 0.0 { "Screenshot saved as PNG" } else { "Screenshot failed — WebGPU canvas could not be read" })
+    }
+}
+
+fn handle_click(mut app: App, target: u32) needs { Host } {
+    let c = ui_handle_click(mut app.ui, target)
+    if c.kind == 1u8 {
+        let _ = game_select(mut app.game, mut app.ui, mut app.audio, c.value)
+    } else if c.kind == 2u8 {
+        game_apply_preset(mut app.game, mut app.ui, mut app.audio, c.value, false, false)
+        ui_set_preset_active(mut app.ui, c.value)
+    } else if c.kind == 3u8 {
+        handle_action(mut app, c.value)
+    } else if c.kind == 4u8 {
+        ui_set_filter(mut app.ui, c.value.to_u8())
+    } else if c.kind == 5u8 {
+        Host.dom_reload()
+    } else if c.kind == 6u8 {
+        ui_hide_error(mut app.ui)
+    } else if c.kind == 7u8 {
+        ui_close_help(mut app.ui)
+    }
+}
+
+fn handle_action(mut app: App, action: u32) needs { Host } {
+    if action == ACT_PHOTO {
+        app.photo_pending = true
+    } else if action == ACT_RELOAD {
+        Host.dom_reload()
+    } else if action == ACT_DISMISS_ERROR {
+        ui_hide_error(mut app.ui)
+    } else if action == ACT_HELP {
+        game_release_inputs(mut app.game)
+        ui_toggle_help(mut app.ui)
+    } else if action == ACT_CLOSE_HELP {
+        ui_close_help(mut app.ui)
+    } else {
+        game_action(mut app.game, mut app.ui, mut app.audio, action)
+    }
+}
+
+@export("app_photo_result")
+pub fn photo_result(handle: u64, ok: u32) needs { Host } {
+    std.hot.with_box_mut<App, ()>(handle, { a =>
+        ui_toast(mut a.ui, if ok != 0u32 { "Screenshot saved as PNG" } else { "Screenshot failed — WebGPU canvas could not be read" })
+    })
+}
+
+fn push_u32_dec(mut b: std.bytes.Bytes, v: u32) {
+    b.push_u64(v.to_u64())
+}
+
+fn push_f1(mut b: std.bytes.Bytes, v: f32) {
+    let scaled = (v * 10.0).to_i32()
+    let neg = scaled < 0
+    let abs = if neg { -scaled } else { scaled }
+    if neg { b.push_str("-") }
+    b.push_u64((abs / 10).to_u64())
+    b.push_str(".")
+    b.push_u64((abs % 10).to_u64())
+}
+
+@export("app_debug_json")
+pub fn debug_json(handle: u64, out_ptr: u32, cap: u32) -> u32 {
+    provide { std.Unsafe } {
+    provide { Host } {
+    std.hot.with_box_mut<App, u32>(handle, { a =>
+        let b = std.bytes.Bytes.new()
+        b.push_str("{\"ready\":")
+        b.push_str(if a.ready { "true" } else { "false" })
+        b.push_str(",\"fps\":")
+        push_u32_dec(mut b, a.fps.to_u32())
+        b.push_str(",\"frameMs\":")
+        push_f1(mut b, a.frame_ms.to_f32())
+        b.push_str(",\"bootMs\":")
+        push_u32_dec(mut b, a.boot_ms.to_u32())
+        b.push_str(",\"tick\":")
+        b.push_u64(sim.api_tick(a.sim))
+        b.push_str(",\"selected\":")
+        push_u32_dec(mut b, a.game.selected)
+        b.push_str(",\"brush\":")
+        push_u32_dec(mut b, a.game.brush)
+        b.push_str(",\"paused\":")
+        b.push_str(if a.game.paused { "true" } else { "false" })
+        b.push_str(",\"preset\":")
+        push_u32_dec(mut b, a.game.preset_idx)
+        b.push_str(",\"audio\":")
+        b.push_str(if a.audio.enabled { "true" } else { "false" })
+        b.push_str(",\"locked\":")
+        b.push_str(if a.game.locked { "true" } else { "false" })
+        b.push_str(",\"profile\":")
+        push_u32_dec(mut b, a.render.profile.to_u32())
+        b.push_str(",\"renderW\":")
+        push_u32_dec(mut b, a.render.render_w)
+        b.push_str(",\"renderH\":")
+        push_u32_dec(mut b, a.render.render_h)
+        b.push_str(",\"renderScale\":")
+        push_f1(mut b, a.render.render_scale)
+        b.push_str(",\"fxParticles\":")
+        push_u32_dec(mut b, a.fx.particle_count)
+        b.push_str(",\"fxExplosions\":")
+        push_u32_dec(mut b, a.fx.explosions)
+        b.push_str(",\"fxTrauma\":")
+        push_f1(mut b, a.fx.trauma)
+        b.push_str(",\"yaw\":")
+        push_f1(mut b, a.game.cam.yaw)
+        b.push_str(",\"pitch\":")
+        push_f1(mut b, a.game.cam.pitch)
+        b.push_str(",\"px\":")
+        push_f1(mut b, a.game.cam.pos[0])
+        b.push_str(",\"py\":")
+        push_f1(mut b, a.game.cam.pos[1])
+        b.push_str(",\"pz\":")
+        push_f1(mut b, a.game.cam.pos[2])
+        b.push_str(",\"audioState\":")
+        push_u32_dec(mut b, Host.audio_state())
+        b.push_str(",\"helpOpen\":")
+        b.push_str(if a.ui.help_open { "true" } else { "false" })
+        b.push_str(",\"gpu\":\"")
+        b.push_str(a.gpu_info)
+        b.push_str("\",\"initError\":\"")
+        b.push_str(a.render.init_error)
+        b.push_str("\"}")
+        let src = b.view_of()
+        let n = std.num.min(src.len(), cap.to_u64())
+        let p = std.ffi.MutPtr.from_raw<u8>(out_ptr.to_u64())
+        let i: u64 = 0
+        while i < n {
+            p.write_at(i, src[i])
+            i += 1
+        }
+        n.to_u32()
+    })
+    }
+    }
 }

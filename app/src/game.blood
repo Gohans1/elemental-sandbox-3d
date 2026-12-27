@@ -1,0 +1,840 @@
+namespace app;
+
+// Gameplay lane: free-fly camera, pointer-lock mouse look, brush painting, hotkeys, presets, procedural SFX.
+
+pub const DEFAULT_FOV: f32 = 1.15;
+pub const PITCH_LIMIT: f32 = 1.45;
+pub const MOVE_SPEED: f32 = 16.0;
+pub const SPRINT_SPEED: f32 = 30.0;
+pub const ACCEL_RATE: f32 = 14.0;
+pub const DECEL_RATE: f32 = 10.0;
+pub const DEFAULT_SENSITIVITY: f32 = 0.0022;
+pub const PLACE_INTERVAL: f32 = 0.05;
+pub const TOUCH_LOOK_SCALE: f32 = 2.2;
+pub const TAP_SLOP: f32 = 10.0;
+pub const TAP_MAX_MS: f32 = 350.0;
+
+const PI: f32 = 3.141592653589793;
+const CYCLE_MIN: u32 = 1;
+const CYCLE_MAX: u32 = 107;
+const CYCLE_SPAN: u32 = 107;
+
+struct Basis {
+    forward: [f32; 3],
+    right: [f32; 3],
+    up: [f32; 3],
+}
+
+struct MoveInput {
+    forward: bool,
+    back: bool,
+    left: bool,
+    right: bool,
+    up: bool,
+    down: bool,
+    sprint: bool,
+    axis_x: f32,
+    axis_y: f32,
+    any: bool,
+}
+
+struct StickVec {
+    x: f32,
+    y: f32,
+    px: f32,
+    py: f32,
+}
+
+struct Spawn {
+    pos: [f32; 3],
+    yaw: f32,
+    pitch: f32,
+}
+
+// ---------------------------------------------------------------- camera math
+
+fn ease_in_out(t: f32) -> f32 {
+    if t < 0.5 {
+        4.0 * t * t * t
+    } else {
+        1.0 - std.f32.pow(-2.0 * t + 2.0, 3.0) / 2.0
+    }
+}
+
+fn camera_basis(yaw: f32, pitch: f32) -> Basis {
+    let cp = std.f32.cos(pitch);
+    let sp = std.f32.sin(pitch);
+    let sy = std.f32.sin(yaw);
+    let cy = std.f32.cos(yaw);
+    Basis {
+        forward: [sy * cp, sp, -cy * cp],
+        right: [cy, 0.0, sy],
+        up: [-sy * sp, cp, cy * sp],
+    }
+}
+
+fn build_view(cam: CameraState) -> CameraView {
+    let b = camera_basis(cam.yaw, cam.pitch);
+    CameraView {
+        pos: cam.pos,
+        forward: b.forward,
+        right: b.right,
+        up: b.up,
+        fov_y: cam.fov_y,
+        near: cam.near,
+        far: cam.far,
+    }
+}
+
+fn apply_look(mut cam: CameraState, dx: f32, dy: f32, sensitivity: f32) {
+    cam.yaw += dx * sensitivity;
+    cam.pitch = std.f32.clamp(cam.pitch - dy * sensitivity, -PITCH_LIMIT, PITCH_LIMIT);
+    if cam.yaw > PI {
+        cam.yaw -= PI * 2.0;
+    } else if cam.yaw < -PI {
+        cam.yaw += PI * 2.0;
+    }
+}
+
+fn integrate_camera(mut cam: CameraState, input: MoveInput, dt: f32, w: i32, h: i32, d: i32) -> bool {
+    let b = camera_basis(cam.yaw, 0.0);
+    let fwd = if input.forward { 1.0 } else { 0.0 };
+    let bck = if input.back { 1.0 } else { 0.0 };
+    let rgt = if input.right { 1.0 } else { 0.0 };
+    let lft = if input.left { 1.0 } else { 0.0 };
+    let upv = if input.up { 1.0 } else { 0.0 };
+    let dnv = if input.down { 1.0 } else { 0.0 };
+    let f = std.f32.clamp(fwd - bck + input.axis_y, -1.0, 1.0);
+    let r = std.f32.clamp(rgt - lft + input.axis_x, -1.0, 1.0);
+    let u = upv - dnv;
+    let wx = b.forward[0] * f + b.right[0] * r;
+    let wy = u;
+    let wz = b.forward[2] * f + b.right[2] * r;
+    let len = std.f32.sqrt(wx * wx + wy * wy + wz * wz);
+    let moving = len > 1e-6;
+    if moving {
+        wx /= len;
+        wy /= len;
+        wz /= len;
+    }
+    let speed = if input.sprint { SPRINT_SPEED } else { MOVE_SPEED };
+    let k = 1.0 - std.f32.exp(-dt * (if moving { ACCEL_RATE } else { DECEL_RATE }));
+    cam.vel[0] += (wx * speed - cam.vel[0]) * k;
+    cam.vel[1] += (wy * speed - cam.vel[1]) * k;
+    cam.vel[2] += (wz * speed - cam.vel[2]) * k;
+    let lo: [f32; 3] = [0.75, 0.75, 0.75];
+    let hi: [f32; 3] = [w.to_f32() - 0.75, h.to_f32() - 0.75, d.to_f32() - 0.75];
+    for i in 0..3 {
+        cam.pos[i] += cam.vel[i] * dt;
+        if cam.pos[i] < lo[i] {
+            cam.pos[i] = lo[i];
+            if cam.vel[i] < 0.0 { cam.vel[i] = 0.0 }
+        } else if cam.pos[i] > hi[i] {
+            cam.pos[i] = hi[i];
+            if cam.vel[i] > 0.0 { cam.vel[i] = 0.0 }
+        }
+    }
+    moving
+}
+
+fn stick_vector(dx: f32, dy: f32, radius: f32) -> StickVec {
+    let r = std.f32.max(1.0, radius);
+    let len = std.f32.hypot(dx, dy);
+    let k = if len > r { r / len } else { 1.0 };
+    let px = dx * k;
+    let py = dy * k;
+    let nx = px / r;
+    let ny = py / r;
+    let mag = std.f32.hypot(nx, ny);
+    if mag <= 0.12 {
+        return StickVec { x: 0.0, y: 0.0, px: px, py: py };
+    }
+    let scaled = std.f32.min(1.0, (mag - 0.12) / (1.0 - 0.12));
+    let f = scaled / mag;
+    StickVec { x: nx * f, y: ny * f, px: px, py: py }
+}
+
+fn start_intro(mut cam: CameraState, center: [f32; 3], duration: f32, sweep: f32, radius_scale: f32, height_lift: f32) {
+    let to_pos = cam.pos;
+    let to_yaw = cam.yaw;
+    let to_pitch = cam.pitch;
+    let dx = to_pos[0] - center[0];
+    let dz = to_pos[2] - center[2];
+    let r1 = std.f32.max(1.0, std.f32.hypot(dx, dz));
+    let a1 = std.f32.atan2(dz, dx);
+    cam.intro = true;
+    cam.it = 0.0;
+    cam.idur = duration;
+    cam.to_pos = to_pos;
+    cam.to_yaw = to_yaw;
+    cam.to_pitch = to_pitch;
+    cam.center = center;
+    cam.a0 = a1 + sweep;
+    cam.a1 = a1;
+    cam.r0 = r1 * radius_scale;
+    cam.r1 = r1;
+    cam.h0 = to_pos[1] - center[1] + height_lift;
+    cam.h1 = to_pos[1] - center[1];
+    cam.yaw0 = to_yaw - sweep * 0.8;
+    cam.pitch0 = to_pitch - 0.12;
+    cam.vel = [0.0, 0.0, 0.0];
+    let _ = update_intro(mut cam, 0.0);
+}
+
+fn update_intro(mut cam: CameraState, dt: f32) -> bool {
+    if !cam.intro { return false }
+    cam.it = std.f32.min(cam.idur, cam.it + dt);
+    let u = ease_in_out(cam.it / cam.idur);
+    let a = cam.a0 + (cam.a1 - cam.a0) * u;
+    let r = cam.r0 + (cam.r1 - cam.r0) * u;
+    let h = cam.h0 + (cam.h1 - cam.h0) * u;
+    cam.pos[0] = cam.center[0] + std.f32.cos(a) * r;
+    cam.pos[1] = cam.center[1] + h;
+    cam.pos[2] = cam.center[2] + std.f32.sin(a) * r;
+    cam.yaw = cam.yaw0 + (cam.to_yaw - cam.yaw0) * u;
+    cam.pitch = cam.pitch0 + (cam.to_pitch - cam.pitch0) * u;
+    if cam.it >= cam.idur {
+        cam.pos = cam.to_pos;
+        cam.yaw = cam.to_yaw;
+        cam.pitch = cam.to_pitch;
+        cam.intro = false;
+        return false;
+    }
+    true
+}
+
+fn cancel_intro(mut cam: CameraState) {
+    cam.intro = false;
+}
+
+// ---------------------------------------------------------------- presets / spawns
+
+fn spawn_at(w: i32, h: i32, d: i32, px: f32, py: f32, pz: f32, tx: f32, ty: f32, tz: f32) -> Spawn {
+    let x = std.f32.clamp(px, 1.0, (w - 1).to_f32());
+    let y = std.f32.clamp(py, 1.0, (h - 1).to_f32());
+    let z = std.f32.clamp(pz, 1.0, (d - 1).to_f32());
+    let dx = tx - x;
+    let dy = ty - y;
+    let dz = tz - z;
+    let yaw = std.f32.atan2(dx, -dz);
+    let pitch = std.f32.clamp(std.f32.atan2(dy, std.f32.hypot(dx, dz)), -PITCH_LIMIT, PITCH_LIMIT);
+    Spawn { pos: [x, y, z], yaw: yaw, pitch: pitch }
+}
+
+fn preset_spawn(idx: u32, w: i32, h: i32, d: i32) -> Spawn {
+    let cx = (w / 2).to_f32();
+    let cz = (d / 2).to_f32();
+    let wf = w.to_f32();
+    let hf = h.to_f32();
+    let df = d.to_f32();
+    if idx == 1 {
+        return spawn_at(w, h, d, cx - 6.0, 28.0, df - 2.0, cx + 5.0, 12.0, cz);
+    } else if idx == 2 {
+        return spawn_at(w, h, d, cx - 4.0, 26.0, df - 2.0, cx, 10.0, cz);
+    } else if idx == 3 {
+        return spawn_at(w, h, d, cx - 4.0, 25.0, df - 2.0, cx, 9.0, cz);
+    } else if idx == 4 {
+        return spawn_at(w, h, d, cx, 27.0, df - 2.0, cx, 8.0, cz);
+    } else if idx == 5 {
+        return spawn_at(w, h, d, cx, 40.0, df - 2.0, cx, 3.0, cz - 4.0);
+    }
+    spawn_at(w, h, d, cx, std.f32.round(hf * 0.68), df - 2.0, cx, 10.0, cz)
+}
+
+fn cycle_material(current: u32, dir: i32, count: u32) -> u32 {
+    let max = std.num.max(CYCLE_MIN, count - 1);
+    let span = max - CYCLE_MIN + 1;
+    let cur: i32 = if current < CYCLE_MIN || current > max {
+        if dir >= 0 { (CYCLE_MIN - 1).to_i32() } else { (max + 1).to_i32() }
+    } else {
+        current.to_i32()
+    };
+    let raw = cur - CYCLE_MIN.to_i32() + dir + span.to_i32();
+    let wrapped = ((raw % span.to_i32()) + span.to_i32()) % span.to_i32();
+    (wrapped + CYCLE_MIN.to_i32()).to_u32()
+}
+
+// ---------------------------------------------------------------- game state
+
+pub fn game_new() -> Game {
+    Game {
+        sim: 0u64,
+        dims_w: 0, dims_h: 0, dims_d: 0,
+        selected: 2u32,
+        brush: 1u32,
+        paused: false,
+        preset_idx: 0u32,
+        touch_erase: false,
+        running: false,
+        keys: [false; 36],
+        mouse_left: false,
+        mouse_right: false,
+        place_acc: 0.0,
+        erase_acc: 0.0,
+        sel: Selection {
+            hit: false, x: 0, y: 0, z: 0, nx: 0.0, ny: 0.0, nz: 0.0,
+            radius: 0.0, mat: 0u32, hit_x: 0, hit_y: 0, hit_z: 0,
+        },
+        hover_key: "",
+        time: 0.0,
+        poll_acc: 0.0,
+        counts: [0u32; 5],
+        has_counts: false,
+        cam: CameraState {
+            pos: [0.0, 0.0, 0.0], vel: [0.0, 0.0, 0.0], yaw: 0.0, pitch: 0.0,
+            fov_y: DEFAULT_FOV, near: 0.1, far: 512.0, intro: false, it: 0.0, idur: 0.0,
+            to_pos: [0.0, 0.0, 0.0], to_yaw: 0.0, to_pitch: 0.0, center: [0.0, 0.0, 0.0],
+            a0: 0.0, a1: 0.0, r0: 0.0, r1: 0.0, h0: 0.0, h1: 0.0, yaw0: 0.0, pitch0: 0.0,
+        },
+        view: CameraView {
+            pos: [0.0, 0.0, 0.0], forward: [0.0, 0.0, -1.0], right: [1.0, 0.0, 0.0],
+            up: [0.0, 1.0, 0.0], fov_y: DEFAULT_FOV, near: 0.1, far: 512.0,
+        },
+        stick_active: false,
+        stick_id: 0.0,
+        stick_cx: 0.0, stick_cy: 0.0, stick_radius: 0.0,
+        stick_x: 0.0, stick_y: 0.0,
+        look_active: false,
+        look_id: 0.0,
+        look_x: 0.0, look_y: 0.0, look_t: 0.0, look_moved: 0.0,
+        touch: false,
+        sensitivity: DEFAULT_SENSITIVITY,
+        intro_enabled: false,
+        stick_el: 0u32,
+        knob_el: 0u32,
+        locked: false,
+        rng: 0x1234567u32,
+    }
+}
+
+pub fn game_init(mut g: Game, sim: u64, dims_w: i32, dims_h: i32, dims_d: i32, touch: bool, intro: bool) needs { Host } {
+    g.sim = sim;
+    g.dims_w = dims_w;
+    g.dims_h = dims_h;
+    g.dims_d = dims_d;
+    g.touch = touch;
+    g.intro_enabled = intro;
+    g.sensitivity = DEFAULT_SENSITIVITY;
+    let sp = preset_spawn(0u32, dims_w, dims_h, dims_d);
+    g.cam.pos = sp.pos;
+    g.cam.vel = [0.0, 0.0, 0.0];
+    g.cam.yaw = sp.yaw;
+    g.cam.pitch = sp.pitch;
+    g.cam.fov_y = DEFAULT_FOV;
+    g.cam.near = 0.1;
+    g.cam.far = 512.0;
+    g.cam.intro = false;
+    g.view = build_view(g.cam);
+}
+
+pub fn game_start(mut g: Game, mut u: Ui, mut a: Audio) needs { Host } {
+    if g.running { return }
+    g.running = true;
+    ui_set_selected(mut u, g.selected);
+    ui_set_brush(mut u, g.brush);
+    ui_set_paused(mut u, g.paused);
+    ui_set_audio(mut u, false);
+    let mode = if g.touch {
+        if g.touch_erase { "erase" } else { "place" }
+    } else {
+        "fly"
+    };
+    ui_set_mode(mut u, mode);
+    ui_set_hover(mut u, false, 0u32, 0, 0, 0);
+    ui_set_preset_name(mut u, PRESET_NAMES[g.preset_idx.to_u64()]);
+    g.stick_el = u.touch_stick;
+    g.knob_el = u.touch_knob;
+    game_update(mut g, mut u, mut a, 0.0);
+}
+
+fn read_move(g: Game) -> MoveInput {
+    let k = g.keys;
+    let forward = k[1] || k[5];
+    let back = k[3] || k[6];
+    let left = k[2] || k[7];
+    let right = k[4] || k[8];
+    let up = k[9];
+    let down = k[10] || k[11] || k[12];
+    let sprint = k[13] || k[14];
+    let axis_x = if g.stick_active { g.stick_x } else { 0.0 };
+    let axis_y = if g.stick_active { -g.stick_y } else { 0.0 };
+    let any = forward || back || left || right || up || down
+        || std.f32.abs(axis_x) > 0.0 || std.f32.abs(axis_y) > 0.0;
+    MoveInput {
+        forward: forward, back: back, left: left, right: right, up: up, down: down,
+        sprint: sprint, axis_x: axis_x, axis_y: axis_y, any: any,
+    }
+}
+
+pub fn game_update(mut g: Game, mut u: Ui, mut a: Audio, dt: f32) needs { Host } {
+    let step = std.f32.clamp(dt, 0.0, 0.1);
+    g.time += step;
+    if g.cam.intro {
+        update_intro(mut g.cam, step);
+    }
+    let input = read_move(g);
+    if input.any {
+        cancel_intro(mut g.cam);
+    }
+    integrate_camera(mut g.cam, input, step, g.dims_w, g.dims_h, g.dims_d);
+    g.view = build_view(g.cam);
+    update_selection(mut g, mut u);
+    if !g.paused && g.locked {
+        if g.mouse_left {
+            g.place_acc += step;
+            if g.place_acc >= PLACE_INTERVAL {
+                g.place_acc = 0.0;
+                let _ = paint(mut g, mut a, false);
+            }
+        } else {
+            g.place_acc = 0.0;
+        }
+        if g.mouse_right {
+            g.erase_acc += step;
+            if g.erase_acc >= PLACE_INTERVAL {
+                g.erase_acc = 0.0;
+                let _ = paint(mut g, mut a, true);
+            }
+        } else {
+            g.erase_acc = 0.0;
+        }
+    }
+    if !g.paused {
+        update_audio(mut g, mut a, step);
+    }
+}
+
+fn update_selection(mut g: Game, mut u: Ui) needs { Host } {
+    let wf = g.dims_w.to_f32();
+    let hf = g.dims_h.to_f32();
+    let df = g.dims_d.to_f32();
+    let max_dist = std.f32.sqrt(wf * wf + hf * hf + df * df) * 2.0;
+    let raw = sim.api_raycast(
+        g.sim,
+        g.view.pos[0], g.view.pos[1], g.view.pos[2],
+        g.view.forward[0], g.view.forward[1], g.view.forward[2],
+        max_dist,
+    );
+    let hit = ((raw >> 40u64) & 1u64) == 1u64;
+    if !hit {
+        g.sel.hit = false;
+        g.hover_key = "none";
+        ui_set_hover(mut u, false, 0u32, 0, 0, 0);
+        return;
+    }
+    let face = ((raw >> 32u64) & 0xFFu64).to_u32();
+    let hx = (raw & 0xFFu64).to_i32();
+    let hy = ((raw >> 8u64) & 0xFFu64).to_i32();
+    let hz = ((raw >> 16u64) & 0xFFu64).to_i32();
+    let mat = ((raw >> 24u64) & 0xFFu64).to_u32();
+    let n: [i32; 3] = if face == 0 {
+        [1, 0, 0]
+    } else if face == 1 {
+        [-1, 0, 0]
+    } else if face == 2 {
+        [0, 1, 0]
+    } else if face == 3 {
+        [0, -1, 0]
+    } else if face == 4 {
+        [0, 0, 1]
+    } else {
+        [0, 0, -1]
+    };
+    let tx = std.num.clamp(hx + n[0], 0, g.dims_w - 1);
+    let ty = std.num.clamp(hy + n[1], 0, g.dims_h - 1);
+    let tz = std.num.clamp(hz + n[2], 0, g.dims_d - 1);
+    g.sel.hit = true;
+    g.sel.x = tx;
+    g.sel.y = ty;
+    g.sel.z = tz;
+    g.sel.nx = n[0].to_f32();
+    g.sel.ny = n[1].to_f32();
+    g.sel.nz = n[2].to_f32();
+    g.sel.radius = g.brush.to_f32();
+    g.sel.mat = mat;
+    g.sel.hit_x = hx;
+    g.sel.hit_y = hy;
+    g.sel.hit_z = hz;
+    let key = "${mat}|${hx}|${hy}|${hz}";
+    if key != g.hover_key {
+        g.hover_key = key;
+        ui_set_hover(mut u, true, mat, hx, hy, hz);
+    }
+}
+
+fn paint(mut g: Game, mut a: Audio, erase: bool) -> u32 needs { Host } {
+    if !g.sel.hit { return 0u32 }
+    let changed = if erase {
+        sim.api_place(g.sim, g.sel.hit_x, g.sel.hit_y, g.sel.hit_z, 0u32, g.brush, 2u32)
+    } else {
+        sim.api_place(g.sim, g.sel.x, g.sel.y, g.sel.z, g.selected, g.brush, 0u32)
+    };
+    if changed > 0 {
+        audio_pour(mut a, if erase { 0u32 } else { g.selected });
+    }
+    changed
+}
+
+fn next_rand(mut g: Game) -> f32 {
+    let x = g.rng;
+    x = x ^ (x << 13u32);
+    x = x ^ (x >> 17u32);
+    x = x ^ (x << 5u32);
+    g.rng = x;
+    (x & 0xFFFFFFu32).to_f32() / 16777216.0
+}
+
+fn update_audio(mut g: Game, mut a: Audio, step: f32) needs { Host } {
+    g.poll_acc += step;
+    if g.poll_acc < 0.35 { return }
+    g.poll_acc = 0.0;
+    if !a.enabled { return }
+    let fire = sim.api_count(g.sim, 8u32);
+    let lava = sim.api_count(g.sim, 4u32);
+    let water = sim.api_count(g.sim, 3u32);
+    let acid = sim.api_count(g.sim, 10u32);
+    let gp = sim.api_count(g.sim, 16u32);
+    if g.has_counts {
+        let prev_fire = g.counts[0];
+        let prev_gp = g.counts[4];
+        let gp_drop = if prev_gp > gp { prev_gp - gp } else { 0u32 };
+        if gp_drop > 20u32 && fire > prev_fire + 8u32 {
+            audio_explosion(mut a);
+        } else if fire > prev_fire + 60u32 {
+            audio_fire(mut a);
+        }
+    }
+    let rand = next_rand(mut g);
+    if fire > 0u32 && rand < std.f32.min(0.85, fire.to_f32() / 500.0) {
+        audio_fire(mut a);
+    }
+    if water + acid > 0u32 && rand < 0.3 {
+        audio_bubble(mut a);
+    }
+    if lava > 0u32 && rand < 0.35 {
+        audio_pour(mut a, 4u32);
+    }
+    g.counts[0] = fire;
+    g.counts[1] = lava;
+    g.counts[2] = water;
+    g.counts[3] = acid;
+    g.counts[4] = gp;
+    g.has_counts = true;
+}
+
+// ---------------------------------------------------------------- actions
+
+pub fn game_select(mut g: Game, mut u: Ui, mut a: Audio, id: u32) -> bool needs { Host } {
+    if id >= 108u32 { return false }
+    g.selected = id;
+    ui_set_selected(mut u, id);
+    ui_set_material_name(mut u, mat_name(id));
+    audio_click(mut a);
+    true
+}
+
+pub fn game_cycle(mut g: Game, mut u: Ui, mut a: Audio, dir: i32) -> u32 needs { Host } {
+    let next = cycle_material(g.selected, dir, 108u32);
+    let _ = game_select(mut g, mut u, mut a, next);
+    ui_toast(mut u, mat_name(next));
+    next
+}
+
+pub fn game_set_brush(mut g: Game, mut u: Ui, radius: i32) -> u32 needs { Host } {
+    let n = std.num.clamp(radius, 0, 5);
+    let changed = n != g.brush.to_i32();
+    g.brush = n.to_u32();
+    ui_set_brush(mut u, g.brush);
+    if changed {
+        ui_toast(mut u, "Brush radius ${n}");
+    }
+    g.brush
+}
+
+pub fn game_toggle_pause(mut g: Game, mut u: Ui, mut a: Audio) needs { Host } {
+    g.paused = !g.paused;
+    ui_set_paused(mut u, g.paused);
+    audio_click(mut a);
+    ui_toast(mut u, if g.paused { "Paused — simulation frozen" } else { "Resumed" });
+}
+
+pub fn game_toggle_audio(mut g: Game, mut u: Ui, mut a: Audio) needs { Host } {
+    audio_unlock(mut a);
+    let on = audio_toggle(mut a);
+    ui_set_audio(mut u, on);
+    if on {
+        audio_click(mut a);
+    }
+    ui_toast(mut u, if on { "Sound on" } else { "Sound off" });
+}
+
+pub fn game_reset(mut g: Game, mut u: Ui, mut a: Audio) needs { Host } {
+    audio_click(mut a);
+    let _ = game_apply_preset(mut g, mut u, mut a, g.preset_idx, false, false);
+}
+
+pub fn game_apply_preset(mut g: Game, mut u: Ui, mut a: Audio, preset_idx: u32, intro: bool, silent: bool) -> bool needs { Host } {
+    if preset_idx >= 6u32 { return false }
+    g.preset_idx = preset_idx;
+    sim.api_scene_preset(g.sim, preset_idx);
+    let sp = preset_spawn(preset_idx, g.dims_w, g.dims_h, g.dims_d);
+    g.cam.pos = sp.pos;
+    g.cam.vel = [0.0, 0.0, 0.0];
+    g.cam.yaw = sp.yaw;
+    g.cam.pitch = sp.pitch;
+    g.cam.intro = false;
+    if intro {
+        let center: [f32; 3] = [
+            g.dims_w.to_f32() / 2.0,
+            g.dims_h.to_f32() * 0.42,
+            g.dims_d.to_f32() / 2.0,
+        ];
+        start_intro(mut g.cam, center, 2.8, 0.85, 1.3, 5.0);
+    }
+    g.view = build_view(g.cam);
+    g.has_counts = false;
+    g.poll_acc = 0.0;
+    g.hover_key = "";
+    let idx64 = preset_idx.to_u64();
+    ui_set_preset_name(mut u, PRESET_NAMES[idx64]);
+    if !silent {
+        audio_thump(mut a);
+        ui_toast(mut u, "${PRESET_NAMES[idx64]} — ${PRESET_BLURBS[idx64]}");
+    }
+    game_update(mut g, mut u, mut a, 0.0);
+    true
+}
+
+pub fn game_action(mut g: Game, mut u: Ui, mut a: Audio, action: u32) needs { Host } {
+    if action == ACT_RESET {
+        game_reset(mut g, mut u, mut a);
+    } else if action == ACT_PAUSE {
+        game_toggle_pause(mut g, mut u, mut a);
+    } else if action == ACT_AUDIO {
+        game_toggle_audio(mut g, mut u, mut a);
+    } else if action == ACT_HELP {
+        game_release_inputs(mut g);
+    } else if action == ACT_CLOSE_HELP {
+        ui_close_help(mut u);
+    } else if action == ACT_PHOTO {
+        game_photo(mut g);
+    } else if action == ACT_TOUCH_ERASE {
+        game_touch_erase(mut g, mut u, mut a);
+    } else if action == ACT_BRUSH_DOWN {
+        let _ = game_set_brush(mut g, mut u, g.brush.to_i32() - 1);
+    } else if action == ACT_BRUSH_UP {
+        let _ = game_set_brush(mut g, mut u, g.brush.to_i32() + 1);
+    }
+}
+
+pub fn game_key_down(mut g: Game, mut u: Ui, mut a: Audio, code: u32, mods: u32, repeat: u32) needs { Host } {
+    if code >= 1u32 && code <= 14u32 {
+        if (mods & 1u32) != 0u32 && code != 11u32 && code != 12u32 { return }
+        g.keys[code.to_u64()] = true;
+        cancel_intro(mut g.cam);
+        audio_unlock(mut a);
+        return;
+    }
+    if (mods & (1u32 | 4u32 | 8u32)) != 0u32 { return }
+    if code == 15u32 {
+        if ui_help_open(u) {
+            ui_close_help(mut u);
+        } else {
+            game_release_inputs(mut g);
+        }
+        return;
+    }
+    if code >= 20u32 && code <= 28u32 {
+        let _ = game_select(mut g, mut u, mut a, HOTBAR_IDS[(code - 20u32).to_u64()]);
+        return;
+    }
+    if code == 16u32 {
+        let _ = game_cycle(mut g, mut u, mut a, -1);
+        return;
+    }
+    if code == 17u32 {
+        let _ = game_cycle(mut g, mut u, mut a, 1);
+        return;
+    }
+    if code == 30u32 {
+        let _ = game_reset(mut g, mut u, mut a);
+    } else if code == 31u32 {
+        game_toggle_pause(mut g, mut u, mut a);
+    } else if code == 32u32 {
+        game_release_inputs(mut g);
+        ui_toggle_help(mut u);
+    } else if code == 33u32 {
+        game_toggle_audio(mut g, mut u, mut a);
+    }
+}
+
+pub fn game_key_up(mut g: Game, code: u32) {
+    if code < 36u32 {
+        g.keys[code.to_u64()] = false;
+    }
+}
+
+pub fn game_mouse_down(mut g: Game, mut a: Audio, button: u32) needs { Host } {
+    if g.touch { return }
+    audio_unlock(mut a);
+    if !g.locked {
+        if button == 0u32 {
+            Host.dom_pointer_lock(1u32);
+        }
+        return;
+    }
+    if button == 0u32 {
+        g.mouse_left = true;
+        g.place_acc = PLACE_INTERVAL;
+    } else if button == 2u32 {
+        g.mouse_right = true;
+        g.erase_acc = PLACE_INTERVAL;
+    }
+}
+
+pub fn game_mouse_up(mut g: Game, button: u32) {
+    if button == 0u32 {
+        g.mouse_left = false;
+    } else if button == 2u32 {
+        g.mouse_right = false;
+    }
+}
+
+pub fn game_mouse_move(mut g: Game, dx: f32, dy: f32) {
+    if !g.locked { return }
+    if dx == 0.0 && dy == 0.0 { return }
+    cancel_intro(mut g.cam);
+    apply_look(mut g.cam, dx, dy, g.sensitivity);
+}
+
+pub fn game_wheel(mut g: Game, mut u: Ui, delta_y: f32) needs { Host } {
+    if delta_y == 0.0 { return }
+    let step = if delta_y < 0.0 { 1 } else { -1 };
+    let _ = game_set_brush(mut g, mut u, g.brush.to_i32() + step);
+}
+
+pub fn game_pointer_down(mut g: Game, mut a: Audio, x: f32, y: f32, ptype: u32, pid: f64) needs { Host } {
+    if ptype == 0u32 { return }
+    audio_unlock(mut a);
+    if g.look_active { return }
+    g.look_active = true;
+    g.look_id = pid;
+    g.look_x = x;
+    g.look_y = y;
+    g.look_t = Host.host_now_ms();
+    g.look_moved = 0.0;
+}
+
+pub fn game_pointer_move(mut g: Game, x: f32, y: f32, pid: f64) {
+    if !g.look_active || pid != g.look_id { return }
+    let dx = x - g.look_x;
+    let dy = y - g.look_y;
+    g.look_x = x;
+    g.look_y = y;
+    g.look_moved += std.f32.hypot(dx, dy);
+    if g.look_moved > TAP_SLOP {
+        cancel_intro(mut g.cam);
+        apply_look(mut g.cam, dx, dy, g.sensitivity * TOUCH_LOOK_SCALE);
+    }
+}
+
+pub fn game_pointer_up(mut g: Game, mut u: Ui, mut a: Audio, x: f32, y: f32, pid: f64) needs { Host } {
+    if !g.look_active || pid != g.look_id { return }
+    g.look_active = false;
+    let held = Host.host_now_ms() - g.look_t;
+    if g.look_moved <= TAP_SLOP && held <= TAP_MAX_MS.to_f64() {
+        if !g.paused {
+            update_selection(mut g, mut u);
+            let _ = paint(mut g, mut a, g.touch_erase);
+        }
+    }
+}
+
+pub fn game_pointer_cancel(mut g: Game, pid: f64) {
+    if g.look_active && pid == g.look_id {
+        g.look_active = false;
+    }
+}
+
+fn fmt_tenths(v: f32) -> str {
+    let t = std.f32.round(v * 10.0).to_i32();
+    let neg = t < 0;
+    let a = if neg { -t } else { t };
+    let whole = a / 10;
+    let frac = a % 10;
+    if neg {
+        "-${whole}.${frac}"
+    } else {
+        "${whole}.${frac}"
+    }
+}
+
+fn update_stick(mut g: Game, x: f32, y: f32) needs { Host } {
+    let dx = x - g.stick_cx;
+    let dy = y - g.stick_cy;
+    let v = stick_vector(dx, dy, g.stick_radius);
+    g.stick_x = v.x;
+    g.stick_y = v.y;
+    let transform = "translate(${fmt_tenths(v.px)}px, ${fmt_tenths(v.py)}px)";
+    Host.dom_set_style(g.knob_el, std.bytes.of_str("transform"), std.bytes.of_str(transform));
+}
+
+pub fn game_stick_down(mut g: Game, mut a: Audio, x: f32, y: f32, ptype: u32, pid: f64) needs { Host } {
+    if ptype == 0u32 { return }
+    audio_unlock(mut a);
+    let _ = Host.dom_measure(g.stick_el);
+    let rx = Host.dom_measure_get(0u32);
+    let ry = Host.dom_measure_get(1u32);
+    let rw = Host.dom_measure_get(2u32);
+    let rh = Host.dom_measure_get(3u32);
+    let cx = rx + rw / 2.0;
+    let cy = ry + rh / 2.0;
+    let radius = std.f32.max(24.0, std.f32.min(rw, rh) / 2.0);
+    g.stick_active = true;
+    g.stick_id = pid;
+    g.stick_cx = cx;
+    g.stick_cy = cy;
+    g.stick_radius = radius;
+    update_stick(mut g, x, y);
+}
+
+pub fn game_stick_move(mut g: Game, x: f32, y: f32, pid: f64) needs { Host } {
+    if !g.stick_active || pid != g.stick_id { return }
+    update_stick(mut g, x, y);
+}
+
+pub fn game_stick_up(mut g: Game, pid: f64) needs { Host } {
+    if !g.stick_active || pid != g.stick_id { return }
+    g.stick_active = false;
+    g.stick_x = 0.0;
+    g.stick_y = 0.0;
+    Host.dom_set_style(g.knob_el, std.bytes.of_str("transform"), std.bytes.of_str("translate(0px, 0px)"));
+}
+
+pub fn game_lock_change(mut g: Game, locked: bool) {
+    g.locked = locked;
+    if !locked {
+        game_release_inputs(mut g);
+    }
+}
+
+pub fn game_release_inputs(mut g: Game) {
+    for i in 0..36 {
+        g.keys[i] = false;
+    }
+    g.mouse_left = false;
+    g.mouse_right = false;
+    g.place_acc = 0.0;
+    g.erase_acc = 0.0;
+}
+
+pub fn game_touch_erase(mut g: Game, mut u: Ui, mut a: Audio) needs { Host } {
+    g.touch_erase = !g.touch_erase;
+    ui_set_mode(mut u, if g.touch_erase { "erase" } else { "place" });
+    ui_toast(mut u, if g.touch_erase { "Tap to erase" } else { "Tap to place" });
+    audio_click(mut a);
+}
+
+pub fn game_photo(mut g: Game) needs { Host } {
+    Host.dom_canvas_to_blob();
+}

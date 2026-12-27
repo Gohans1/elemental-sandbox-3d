@@ -1,0 +1,523 @@
+namespace app;
+
+// Raw WebGPU voxel ray-marcher + HDR post stack (port of web/src/render/renderer.js).
+
+const UNIFORM_BYTES: u32 = 208;
+const POST_BYTES: u32 = 32;
+const MAT_BYTES: u32 = 108 * 12 * 4;
+const HDR_FORMAT: u32 = 2;
+const SWAP_FORMAT: u32 = 0;
+const USAGE_UNIFORM: u32 = 72;
+const USAGE_STORAGE: u32 = 136;
+const TEX_USAGE: u32 = 20;
+
+const SUN_COLOR: [f32; 3] = [1.0, 0.89, 0.76]
+const SUN_INTENSITY: f32 = 2.05
+const AMBIENT: f32 = 0.24
+const FOG_COLOR: [f32; 3] = [0.30, 0.32, 0.40]
+const FOG_DENSITY: f32 = 0.001
+const EXPOSURE: f32 = 0.88
+const BLOOM_THRESHOLD: f32 = 1.1
+const BLOOM_KNEE: f32 = 0.5
+const BLOOM_STRENGTH: f32 = 0.4
+const VIGNETTE: f32 = 0.38
+const GRAIN: f32 = 0.012
+const CHROMATIC_ABERRATION: f32 = 0.006
+const CLOUDS: f32 = 0.85
+const DEBUG: f32 = 0.0
+
+fn norm3(v: [f32; 3]) -> [f32; 3] {
+    let l = std.f32.hypot(std.f32.hypot(v[0], v[1]), v[2])
+    if l == 0.0 { l = 1.0 }
+    return [v[0] / l, v[1] / l, v[2] / l]
+}
+
+fn lower_byte(b: u8) -> u8 {
+    if b >= 65 && b <= 90 { return b + 32 }
+    return b
+}
+
+fn contains_ci(hay: str, needle: str) -> bool {
+    let hl = hay.len()
+    let nl = needle.len()
+    if nl == 0 { return true }
+    if nl > hl { return false }
+    let i: u64 = 0
+    while i + nl <= hl {
+        let j: u64 = 0
+        let ok = true
+        while j < nl {
+            if lower_byte(hay.byte(i + j)) != lower_byte(needle.byte(j)) {
+                ok = false
+                break
+            }
+            j += 1
+        }
+        if ok { return true }
+        i += 1
+    }
+    return false
+}
+
+pub fn render_new() -> Render {
+    Render {
+        format: 0,
+        profile: 0,
+        max_dpr: 2.0,
+        min_scale: 0.55,
+        quality: 1.0,
+        shadow_taps: 2.0,
+        bloom_passes: 1,
+        w: 0,
+        h: 0,
+        d: 0,
+        css_w: 1.0,
+        css_h: 1.0,
+        dpr: 1.0,
+        render_scale: 1.0,
+        render_w: 1,
+        render_h: 1,
+        bloom_w: 0,
+        bloom_h: 0,
+        tw: 0,
+        th: 0,
+        adaptive: true,
+        frame: 0,
+        ema: 16.7,
+        last_frame: 0.0,
+        has_last_frame: false,
+        scale_cooldown: 0,
+        fps: 0.0,
+        grid_words: Vec.filled<u32>(4u64, 0),
+        grid_dirty: false,
+        destroyed: false,
+        lost: false,
+        uniform_buf: 0,
+        post_bright: 0,
+        post_blur_h: 0,
+        post_blur_v: 0,
+        post_blur_h2: 0,
+        post_blur_v2: 0,
+        post_comp: 0,
+        mat_buf: 0,
+        grid_buf: 0,
+        sampler: 0,
+        scene_bgl: 0,
+        post_bgl: 0,
+        scene_pl: 0,
+        post_pl: 0,
+        scene_pipeline: 0,
+        bright_pipeline: 0,
+        blur_pipeline: 0,
+        composite_pipeline: 0,
+        scene_bg: 0,
+        bright_bg: 0,
+        blur_h_bg: 0,
+        blur_v_bg: 0,
+        blur_h2_bg: 0,
+        blur_v2_bg: 0,
+        composite_bg: 0,
+        scene_tex: 0,
+        scene_view: 0,
+        bloom_a: 0,
+        bloom_a_view: 0,
+        bloom_b: 0,
+        bloom_b_view: 0,
+        final_tex: 0,
+        final_view: 0,
+        sun_dir: norm3([-0.58, 0.55, 0.42]),
+        uniform: [0.0; 52],
+        post_scratch: [0.0; 8],
+        init_error: "",
+    }
+}
+
+fn build_post_bind_groups(mut r: Render) needs { Host } {
+    let e_bright: [u32; 12] = [0, 0, r.post_bright, 1, 1, r.scene_view, 2, 2, r.sampler, 3, 1, r.scene_view]
+    r.bright_bg = Host.wgpu_create_bg(r.post_bgl, e_bright)
+    let e_blur_h: [u32; 12] = [0, 0, r.post_blur_h, 1, 1, r.bloom_a_view, 2, 2, r.sampler, 3, 1, r.bloom_a_view]
+    r.blur_h_bg = Host.wgpu_create_bg(r.post_bgl, e_blur_h)
+    let e_blur_v: [u32; 12] = [0, 0, r.post_blur_v, 1, 1, r.bloom_b_view, 2, 2, r.sampler, 3, 1, r.bloom_b_view]
+    r.blur_v_bg = Host.wgpu_create_bg(r.post_bgl, e_blur_v)
+    let e_blur_h2: [u32; 12] = [0, 0, r.post_blur_h2, 1, 1, r.bloom_a_view, 2, 2, r.sampler, 3, 1, r.bloom_a_view]
+    r.blur_h2_bg = Host.wgpu_create_bg(r.post_bgl, e_blur_h2)
+    let e_blur_v2: [u32; 12] = [0, 0, r.post_blur_v2, 1, 1, r.bloom_b_view, 2, 2, r.sampler, 3, 1, r.bloom_b_view]
+    r.blur_v2_bg = Host.wgpu_create_bg(r.post_bgl, e_blur_v2)
+    let e_comp: [u32; 12] = [0, 0, r.post_comp, 1, 1, r.scene_view, 2, 2, r.sampler, 3, 1, r.bloom_a_view]
+    r.composite_bg = Host.wgpu_create_bg(r.post_bgl, e_comp)
+}
+
+fn ensure_targets(mut r: Render, w: u32, h: u32) needs { Host } {
+    let ww = std.num.max(1u32, w)
+    let hh = std.num.max(1u32, h)
+    if r.scene_tex != 0 && r.tw == ww && r.th == hh { return }
+    r.tw = ww
+    r.th = hh
+
+    if r.scene_tex != 0 { Host.wgpu_destroy_texture(r.scene_tex) }
+    if r.bloom_a != 0 { Host.wgpu_destroy_texture(r.bloom_a) }
+    if r.bloom_b != 0 { Host.wgpu_destroy_texture(r.bloom_b) }
+    if r.final_tex != 0 { Host.wgpu_destroy_texture(r.final_tex) }
+    if r.scene_view != 0 { Host.wgpu_destroy_view(r.scene_view) }
+    if r.bloom_a_view != 0 { Host.wgpu_destroy_view(r.bloom_a_view) }
+    if r.bloom_b_view != 0 { Host.wgpu_destroy_view(r.bloom_b_view) }
+    if r.final_view != 0 { Host.wgpu_destroy_view(r.final_view) }
+    if r.bright_bg != 0 { Host.wgpu_destroy_bg(r.bright_bg) }
+    if r.blur_h_bg != 0 { Host.wgpu_destroy_bg(r.blur_h_bg) }
+    if r.blur_v_bg != 0 { Host.wgpu_destroy_bg(r.blur_v_bg) }
+    if r.blur_h2_bg != 0 { Host.wgpu_destroy_bg(r.blur_h2_bg) }
+    if r.blur_v2_bg != 0 { Host.wgpu_destroy_bg(r.blur_v2_bg) }
+    if r.composite_bg != 0 { Host.wgpu_destroy_bg(r.composite_bg) }
+
+    r.final_tex = Host.wgpu_create_texture(ww, hh, SWAP_FORMAT, TEX_USAGE)
+    r.final_view = Host.wgpu_create_view(r.final_tex)
+    r.scene_tex = Host.wgpu_create_texture(ww, hh, HDR_FORMAT, TEX_USAGE)
+    let bw = std.num.max(1u32, ww >> 1)
+    let bh = std.num.max(1u32, hh >> 1)
+    r.bloom_w = bw
+    r.bloom_h = bh
+    r.bloom_a = Host.wgpu_create_texture(bw, bh, HDR_FORMAT, TEX_USAGE)
+    r.bloom_b = Host.wgpu_create_texture(bw, bh, HDR_FORMAT, TEX_USAGE)
+    r.scene_view = Host.wgpu_create_view(r.scene_tex)
+    r.bloom_a_view = Host.wgpu_create_view(r.bloom_a)
+    r.bloom_b_view = Host.wgpu_create_view(r.bloom_b)
+    build_post_bind_groups(mut r)
+}
+
+fn apply_size(mut r: Render) needs { Host } {
+    let w = std.num.max(1u32, std.f32.round(r.css_w * r.dpr * r.render_scale).to_u32())
+    let h = std.num.max(1u32, std.f32.round(r.css_h * r.dpr * r.render_scale).to_u32())
+    Host.wgpu_canvas_size(w, h)
+    r.render_w = w
+    r.render_h = h
+    ensure_targets(mut r, w, h)
+}
+
+pub fn render_init(mut r: Render, format: u32, info: str, coarse: u32, touch_points: u32, ua_mobile: u32, small_screen: u32) -> bool needs { Host } {
+    r.format = format
+    let is_low = contains_ci(info, "swiftshader") || contains_ci(info, "llvmpipe") || contains_ci(info, "software") || contains_ci(info, "basic render")
+    let is_mobile = coarse != 0 || (touch_points > 0 && small_screen != 0) || ua_mobile != 0 || contains_ci(info, "mali") || contains_ci(info, "adreno") || contains_ci(info, "powervr") || contains_ci(info, "imagination") || contains_ci(info, "apple gpu")
+    if is_low {
+        r.profile = 2
+        r.max_dpr = 1.0
+        r.render_scale = 0.5
+        r.min_scale = 0.4
+        r.quality = 0.0
+        r.shadow_taps = 1.0
+        r.bloom_passes = 1
+    } else if is_mobile {
+        r.profile = 1
+        r.max_dpr = 1.25
+        r.render_scale = 0.5
+        r.min_scale = 0.35
+        r.quality = 0.0
+        r.shadow_taps = 1.0
+        r.bloom_passes = 1
+    } else {
+        r.profile = 0
+        r.max_dpr = 2.0
+        r.render_scale = 1.0
+        r.min_scale = 0.55
+        r.quality = 1.0
+        r.shadow_taps = 2.0
+        r.bloom_passes = 1
+    }
+
+    r.uniform_buf = Host.wgpu_create_buffer(UNIFORM_BYTES, USAGE_UNIFORM)
+    r.post_bright = Host.wgpu_create_buffer(POST_BYTES, USAGE_UNIFORM)
+    r.post_blur_h = Host.wgpu_create_buffer(POST_BYTES, USAGE_UNIFORM)
+    r.post_blur_v = Host.wgpu_create_buffer(POST_BYTES, USAGE_UNIFORM)
+    r.post_blur_h2 = Host.wgpu_create_buffer(POST_BYTES, USAGE_UNIFORM)
+    r.post_blur_v2 = Host.wgpu_create_buffer(POST_BYTES, USAGE_UNIFORM)
+    r.post_comp = Host.wgpu_create_buffer(POST_BYTES, USAGE_UNIFORM)
+
+    r.mat_buf = Host.wgpu_create_buffer(MAT_BYTES, USAGE_STORAGE)
+    let mat_floats = Vec.filled<f32>(108u64 * 12u64, 0.0)
+    mat_fill_buffer(mut mat_floats.view_of_mut())
+    Host.wgpu_write_buffer_f32(r.mat_buf, 0, mat_floats.view_of())
+
+    r.grid_buf = Host.wgpu_create_buffer(16, USAGE_STORAGE)
+    r.sampler = Host.wgpu_create_sampler(1, 1, 0, 0)
+
+    let scene_bgl_entries: [u32; 12] = [0, 2, 0, 0, 1, 2, 1, 0, 2, 2, 1, 0]
+    r.scene_bgl = Host.wgpu_create_bgl(scene_bgl_entries)
+    let post_bgl_entries: [u32; 16] = [0, 2, 0, 0, 1, 2, 3, 0, 2, 2, 4, 0, 3, 2, 3, 0]
+    r.post_bgl = Host.wgpu_create_bgl(post_bgl_entries)
+
+    let scene_bgls: [u32; 1] = [r.scene_bgl]
+    r.scene_pl = Host.wgpu_create_pl(scene_bgls)
+    let post_bgls: [u32; 1] = [r.post_bgl]
+    r.post_pl = Host.wgpu_create_pl(post_bgls)
+
+    let scene_shader = Host.wgpu_create_shader(std.bytes.of_str(RAYMARCH_WGSL))
+    let post_shader = Host.wgpu_create_shader(std.bytes.of_str(POST_WGSL))
+
+    let vs = std.bytes.of_str("vs")
+    let fs = std.bytes.of_str("fs")
+    let bright_fs = std.bytes.of_str("bright_fs")
+    let blur_fs = std.bytes.of_str("blur_fs")
+    let composite_fs = std.bytes.of_str("composite_fs")
+    r.scene_pipeline = Host.wgpu_create_pipeline(scene_shader, vs, fs, r.scene_pl, HDR_FORMAT, 0, 0)
+    r.bright_pipeline = Host.wgpu_create_pipeline(post_shader, vs, bright_fs, r.post_pl, HDR_FORMAT, 0, 0)
+    r.blur_pipeline = Host.wgpu_create_pipeline(post_shader, vs, blur_fs, r.post_pl, HDR_FORMAT, 0, 0)
+    r.composite_pipeline = Host.wgpu_create_pipeline(post_shader, vs, composite_fs, r.post_pl, r.format, 0, 0)
+
+    let scene_bg_entries: [u32; 9] = [0, 0, r.uniform_buf, 1, 0, r.grid_buf, 2, 0, r.mat_buf]
+    r.scene_bg = Host.wgpu_create_bg(r.scene_bgl, scene_bg_entries)
+
+    r.scene_tex = 0
+    r.scene_view = 0
+    r.bloom_a = 0
+    r.bloom_a_view = 0
+    r.bloom_b = 0
+    r.bloom_b_view = 0
+    r.final_tex = 0
+    r.final_view = 0
+    r.tw = 0
+    r.th = 0
+    ensure_targets(mut r, 1, 1)
+
+    let ok = r.uniform_buf != 0 && r.post_bright != 0 && r.post_blur_h != 0 && r.post_blur_v != 0 && r.post_blur_h2 != 0 && r.post_blur_v2 != 0 && r.post_comp != 0 && r.mat_buf != 0 && r.grid_buf != 0 && r.sampler != 0 && r.scene_bgl != 0 && r.post_bgl != 0 && r.scene_pl != 0 && r.post_pl != 0 && r.scene_pipeline != 0 && r.bright_pipeline != 0 && r.blur_pipeline != 0 && r.composite_pipeline != 0 && r.scene_bg != 0 && r.bright_bg != 0 && r.blur_h_bg != 0 && r.blur_v_bg != 0 && r.blur_h2_bg != 0 && r.blur_v2_bg != 0 && r.composite_bg != 0 && r.scene_tex != 0 && r.scene_view != 0 && r.bloom_a != 0 && r.bloom_a_view != 0 && r.bloom_b != 0 && r.bloom_b_view != 0 && r.final_tex != 0 && r.final_view != 0
+    return ok
+}
+
+pub fn render_resize(mut r: Render, css_w: f32, css_h: f32, dpr: f32) needs { Host } {
+    if r.destroyed { return }
+    r.css_w = if css_w > 1.0 { css_w } else { 1.0 }
+    r.css_h = if css_h > 1.0 { css_h } else { 1.0 }
+    let d = if dpr > 0.0 { dpr } else { 1.0 }
+    r.dpr = std.f32.min(std.f32.max(d, 0.5), r.max_dpr)
+    apply_size(mut r)
+}
+
+pub fn render_set_dims(mut r: Render, w: i32, h: i32, d: i32) needs { Host } {
+    if w <= 0 || h <= 0 || d <= 0 { return }
+    if r.w == w && r.h == h && r.d == d { return }
+    r.w = w
+    r.h = h
+    r.d = d
+    let cells = w.to_u64() * h.to_u64() * d.to_u64()
+    let word_count = std.num.max(4u64, (cells + 3u64) / 4u64)
+    r.grid_words = Vec.filled<u32>(word_count, 0)
+    if r.grid_buf != 0 { Host.wgpu_destroy_buffer(r.grid_buf) }
+    r.grid_buf = Host.wgpu_create_buffer((word_count * 4u64).to_u32(), USAGE_STORAGE)
+    if r.scene_bg != 0 { Host.wgpu_destroy_bg(r.scene_bg) }
+    let entries: [u32; 9] = [0, 0, r.uniform_buf, 1, 0, r.grid_buf, 2, 0, r.mat_buf]
+    r.scene_bg = Host.wgpu_create_bg(r.scene_bgl, entries)
+    r.grid_dirty = true
+}
+
+pub fn render_update_grid(mut r: Render, grid: [u8]) needs { Host } {
+    if r.destroyed || r.lost { return }
+    if r.w <= 0 { return }
+    let n = r.w.to_u64() * r.h.to_u64() * r.d.to_u64()
+    if grid.len() < n { return }
+    let full = n - (n % 4u64)
+    let j: u64 = 0
+    let i: u64 = 0
+    while i < full {
+        let word = grid[i].to_u32() | (grid[i + 1].to_u32() << 8) | (grid[i + 2].to_u32() << 16) | (grid[i + 3].to_u32() << 24)
+        r.grid_words[j] = word
+        i += 4
+        j += 1
+    }
+    if full < n {
+        let wv: u32 = 0
+        let k: u64 = 0
+        while k < 4 {
+            if full + k < n {
+                wv = wv | (grid[full + k].to_u32() << (k * 8).to_u32())
+            }
+            k += 1
+        }
+        r.grid_words[j] = wv
+    }
+    Host.wgpu_write_buffer_u32(r.grid_buf, 0, r.grid_words.view_of())
+    r.grid_dirty = false
+}
+
+fn fullscreen(pipeline: u32, bg: u32, view: u32) needs { Host } {
+    Host.wgpu_begin_pass(view, 0, 0.0, 0.0, 0.0, 1.0)
+    Host.wgpu_set_pipeline(pipeline)
+    Host.wgpu_set_bind_group(0, bg)
+    Host.wgpu_draw(3, 1)
+    Host.wgpu_end_pass()
+}
+
+pub fn render_frame(mut r: Render, mut fx: FxGpu, sim_h: u64, cam: CameraView, sel: Selection, time: f32, now_ms: f64) needs { Host } {
+    if r.destroyed || r.lost { return }
+    if r.has_last_frame {
+        let dt = std.f32.min((now_ms - r.last_frame).to_f32(), 250.0)
+        r.ema = r.ema * 0.9 + dt * 0.1
+        r.frame += 1
+        if r.frame > 90 && r.adaptive && r.scale_cooldown <= 0 {
+            if r.ema > 21.0 && r.render_scale > r.min_scale {
+                r.render_scale = std.f32.max(r.min_scale, r.render_scale - 0.1)
+                r.scale_cooldown = 45
+                r.ema = 16.7
+                apply_size(mut r)
+            } else if r.ema < 19.5 && r.render_scale < 1.0 {
+                r.render_scale = std.f32.min(1.0, r.render_scale + 0.05)
+                r.scale_cooldown = 45
+                r.ema = 16.7
+                apply_size(mut r)
+            }
+        }
+        if r.scale_cooldown > 0 { r.scale_cooldown -= 1 }
+        r.fps = 1000.0 / std.f32.max(r.ema, 0.01)
+    }
+    r.last_frame = now_ms
+    r.has_last_frame = true
+
+    let aspect = r.render_w.to_f32() / r.render_h.to_f32()
+    let tan_half = std.f32.tan(cam.fov_y * 0.5)
+    r.uniform[0] = cam.pos[0]
+    r.uniform[1] = cam.pos[1]
+    r.uniform[2] = cam.pos[2]
+    r.uniform[3] = time
+    r.uniform[4] = cam.forward[0]
+    r.uniform[5] = cam.forward[1]
+    r.uniform[6] = cam.forward[2]
+    r.uniform[7] = tan_half
+    r.uniform[8] = cam.right[0]
+    r.uniform[9] = cam.right[1]
+    r.uniform[10] = cam.right[2]
+    r.uniform[11] = aspect
+    r.uniform[12] = cam.up[0]
+    r.uniform[13] = cam.up[1]
+    r.uniform[14] = cam.up[2]
+    r.uniform[15] = cam.near
+    r.uniform[16] = r.w.to_f32()
+    r.uniform[17] = r.h.to_f32()
+    r.uniform[18] = r.d.to_f32()
+    r.uniform[19] = cam.far
+    if sel.hit {
+        r.uniform[20] = 1.0
+        r.uniform[21] = sel.x.to_f32()
+        r.uniform[22] = sel.y.to_f32()
+        r.uniform[23] = sel.z.to_f32()
+        r.uniform[24] = sel.nx
+        r.uniform[25] = sel.ny
+        r.uniform[26] = sel.nz
+        r.uniform[27] = sel.radius
+    } else {
+        r.uniform[20] = 0.0
+        r.uniform[21] = 0.0
+        r.uniform[22] = 0.0
+        r.uniform[23] = 0.0
+        r.uniform[24] = 0.0
+        r.uniform[25] = 1.0
+        r.uniform[26] = 0.0
+        r.uniform[27] = 0.0
+    }
+    r.uniform[28] = r.sun_dir[0]
+    r.uniform[29] = r.sun_dir[1]
+    r.uniform[30] = r.sun_dir[2]
+    r.uniform[31] = SUN_INTENSITY
+    r.uniform[32] = SUN_COLOR[0]
+    r.uniform[33] = SUN_COLOR[1]
+    r.uniform[34] = SUN_COLOR[2]
+    r.uniform[35] = AMBIENT
+    r.uniform[36] = FOG_COLOR[0]
+    r.uniform[37] = FOG_COLOR[1]
+    r.uniform[38] = FOG_COLOR[2]
+    r.uniform[39] = FOG_DENSITY
+    r.uniform[40] = EXPOSURE
+    r.uniform[41] = r.frame.to_f32()
+    r.uniform[42] = r.render_w.to_f32()
+    r.uniform[43] = r.render_h.to_f32()
+    r.uniform[44] = if r.quality > 0.5 { CLOUDS } else { 0.0 }
+    r.uniform[45] = 1.0
+    r.uniform[46] = r.quality
+    r.uniform[47] = r.shadow_taps
+    r.uniform[48] = DEBUG
+    r.uniform[49] = 0.0
+    r.uniform[50] = 0.0
+    r.uniform[51] = 0.0
+    Host.wgpu_write_buffer_f32(r.uniform_buf, 0, r.uniform)
+
+    let sw = r.render_w.to_f32()
+    let sh = r.render_h.to_f32()
+    let bw = r.bloom_w.to_f32()
+    let bh = r.bloom_h.to_f32()
+
+    r.post_scratch[0] = BLOOM_THRESHOLD
+    r.post_scratch[1] = BLOOM_KNEE
+    r.post_scratch[2] = 1.0 / sw
+    r.post_scratch[3] = 1.0 / sh
+    r.post_scratch[4] = 0.0
+    r.post_scratch[5] = 0.0
+    r.post_scratch[6] = 0.0
+    r.post_scratch[7] = 0.0
+    Host.wgpu_write_buffer_f32(r.post_bright, 0, r.post_scratch)
+
+    r.post_scratch[0] = 1.0
+    r.post_scratch[1] = 0.0
+    r.post_scratch[2] = 1.0 / bw
+    r.post_scratch[3] = 1.0 / bh
+    Host.wgpu_write_buffer_f32(r.post_blur_h, 0, r.post_scratch)
+
+    r.post_scratch[0] = 0.0
+    r.post_scratch[1] = 1.0
+    Host.wgpu_write_buffer_f32(r.post_blur_v, 0, r.post_scratch)
+
+    r.post_scratch[0] = 2.0
+    r.post_scratch[1] = 0.0
+    Host.wgpu_write_buffer_f32(r.post_blur_h2, 0, r.post_scratch)
+
+    r.post_scratch[0] = 0.0
+    r.post_scratch[1] = 2.0
+    Host.wgpu_write_buffer_f32(r.post_blur_v2, 0, r.post_scratch)
+
+    r.post_scratch[0] = EXPOSURE
+    r.post_scratch[1] = BLOOM_STRENGTH
+    r.post_scratch[2] = VIGNETTE
+    r.post_scratch[3] = GRAIN
+    r.post_scratch[4] = time
+    r.post_scratch[5] = CHROMATIC_ABERRATION
+    r.post_scratch[6] = aspect
+    r.post_scratch[7] = 0.0
+    Host.wgpu_write_buffer_f32(r.post_comp, 0, r.post_scratch)
+
+    let swap = Host.wgpu_begin_frame()
+    if swap == 0 { return }
+
+    fullscreen(r.scene_pipeline, r.scene_bg, r.scene_view)
+    fullscreen(r.bright_pipeline, r.bright_bg, r.bloom_a_view)
+    fullscreen(r.blur_pipeline, r.blur_h_bg, r.bloom_b_view)
+    fullscreen(r.blur_pipeline, r.blur_v_bg, r.bloom_a_view)
+    if r.bloom_passes > 1 {
+        fullscreen(r.blur_pipeline, r.blur_h2_bg, r.bloom_b_view)
+        fullscreen(r.blur_pipeline, r.blur_v2_bg, r.bloom_a_view)
+    }
+    if fx.ready {
+        fullscreen(r.composite_pipeline, r.composite_bg, r.final_view)
+        fxgpu_render(mut fx, swap, r.final_tex, r.final_view, cam, time, r.render_w, r.render_h)
+    } else {
+        fullscreen(r.composite_pipeline, r.composite_bg, swap)
+    }
+    Host.wgpu_submit()
+}
+
+pub fn render_destroy(mut r: Render) needs { Host } {
+    if r.destroyed { return }
+    r.destroyed = true
+    if r.scene_tex != 0 { Host.wgpu_destroy_texture(r.scene_tex) }
+    if r.bloom_a != 0 { Host.wgpu_destroy_texture(r.bloom_a) }
+    if r.bloom_b != 0 { Host.wgpu_destroy_texture(r.bloom_b) }
+    if r.final_tex != 0 { Host.wgpu_destroy_texture(r.final_tex) }
+    if r.scene_view != 0 { Host.wgpu_destroy_view(r.scene_view) }
+    if r.bloom_a_view != 0 { Host.wgpu_destroy_view(r.bloom_a_view) }
+    if r.bloom_b_view != 0 { Host.wgpu_destroy_view(r.bloom_b_view) }
+    if r.final_view != 0 { Host.wgpu_destroy_view(r.final_view) }
+    if r.uniform_buf != 0 { Host.wgpu_destroy_buffer(r.uniform_buf) }
+    if r.mat_buf != 0 { Host.wgpu_destroy_buffer(r.mat_buf) }
+    if r.grid_buf != 0 { Host.wgpu_destroy_buffer(r.grid_buf) }
+    if r.post_bright != 0 { Host.wgpu_destroy_buffer(r.post_bright) }
+    if r.post_blur_h != 0 { Host.wgpu_destroy_buffer(r.post_blur_h) }
+    if r.post_blur_v != 0 { Host.wgpu_destroy_buffer(r.post_blur_v) }
+    if r.post_blur_h2 != 0 { Host.wgpu_destroy_buffer(r.post_blur_h2) }
+    if r.post_blur_v2 != 0 { Host.wgpu_destroy_buffer(r.post_blur_v2) }
+    if r.post_comp != 0 { Host.wgpu_destroy_buffer(r.post_comp) }
+    Host.wgpu_destroy()
+}

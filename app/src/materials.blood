@@ -1,0 +1,183 @@
+namespace app;
+
+// Material catalogue (108 materials, IDs 0-107). Generated from the authoritative table;
+// IDs, names, colours and descriptions must stay in sync with docs/CHEMISTRY_ACCURATE.md.
+
+pub const MAT_COUNT: u32 = 108;
+
+pub struct Mat {
+    pub id: u32,
+    pub key: str,
+    pub name: str,
+    pub category: u8,
+    pub color: [u8; 3],
+    pub emissive: [u8; 3],
+    pub emissive_strength: f32,
+    pub roughness: f32,
+    pub metalness: f32,
+    pub opacity: f32,
+    pub density: f32,
+    pub description: str,
+    pub reaction: str,
+}
+
+pub const MATERIALS: [Mat; 108] = [
+    Mat { id: 0, key: "air", name: "Air", category: 0, color: [0, 0, 0], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.8500, metalness: 0.0000, opacity: 0.0000, density: 0.0000, description: "Empty space. Right-click to erase.", reaction: "" },
+    Mat { id: 1, key: "stone", name: "Stone", category: 1, color: [92, 98, 106], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9200, metalness: 0.0000, opacity: 1.0000, density: 2.6000, description: "Cooled rock. Acid leaves it alone; lava can melt it slowly.", reaction: "Lava → melts slowly" },
+    Mat { id: 2, key: "sand", name: "Sand", category: 2, color: [217, 179, 108], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9600, metalness: 0.0000, opacity: 1.0000, density: 1.6000, description: "Falls and piles. Lava fuses it into glass.", reaction: "Lava → Glass" },
+    Mat { id: 3, key: "water", name: "Water", category: 3, color: [47, 143, 216], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.0800, metalness: 0.0000, opacity: 0.6200, density: 1.0000, description: "Flows and fills. Quenches fire and lava; dissolves salt and sugar.", reaction: "Lava → Stone + Steam · Fire → Steam · Salt → Brine · Sugar → Syrup" },
+    Mat { id: 4, key: "lava", name: "Lava", category: 3, color: [255, 90, 31], emissive: [255, 110, 24], emissive_strength: 3.2000, roughness: 0.5500, metalness: 0.0000, opacity: 1.0000, density: 2.4000, description: "Molten rock. Ignites fuel, melts ice and snow, fuses sand into glass.", reaction: "Water → Stone + Steam · Ice/Snow → Stone + Water · Sand → Glass" },
+    Mat { id: 5, key: "steam", name: "Steam", category: 4, color: [216, 230, 238], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 0.3800, density: 0.2000, description: "Rises, then condenses back into water.", reaction: "Cold → Water" },
+    Mat { id: 6, key: "ice", name: "Ice", category: 1, color: [169, 217, 242], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.1600, metalness: 0.0000, opacity: 0.8000, density: 0.9200, description: "Freezes nearby water slowly; melts near heat.", reaction: "Heat → Water · Water → Ice" },
+    Mat { id: 7, key: "wood", name: "Wood", category: 1, color: [134, 82, 42], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.8600, metalness: 0.0000, opacity: 1.0000, density: 0.7000, description: "Burns to CO2, steam and ash. Acid does not dissolve it.", reaction: "Fire → CO2 + Steam + Ash" },
+    Mat { id: 8, key: "fire", name: "Fire", category: 5, color: [255, 176, 46], emissive: [255, 138, 31], emissive_strength: 4.5000, roughness: 0.5000, metalness: 0.0000, opacity: 1.0000, density: 0.1000, description: "Ignites fuel, needs air, dies in water and CO2.", reaction: "Fuel → CO2 + Steam · Water → Steam · CO2 → Air" },
+    Mat { id: 9, key: "smoke", name: "Smoke", category: 4, color: [58, 58, 62], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9500, metalness: 0.0000, opacity: 0.5500, density: 0.1500, description: "Rises and fades away.", reaction: "—" },
+    Mat { id: 10, key: "acid", name: "Acid", category: 3, color: [156, 255, 46], emissive: [111, 220, 31], emissive_strength: 0.7000, roughness: 0.1200, metalness: 0.0000, opacity: 0.7200, density: 1.1500, description: "Hydrochloric acid. Attacks iron, lime and carbonates; neutralised by bases.", reaction: "Lye → Salt + Water · Limestone → Calcium Chloride + CO2 + Water · Iron → Iron(II) Chloride + Hydrogen" },
+    Mat { id: 11, key: "oil", name: "Oil", category: 3, color: [59, 42, 30], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.2200, metalness: 0.0000, opacity: 0.8600, density: 0.7800, description: "Floats on water and burns to CO2 and steam. + lye → soap.", reaction: "Fire → CO2 + Steam · Lye → Soap + Water" },
+    Mat { id: 12, key: "plant", name: "Plant", category: 1, color: [63, 155, 58], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.8200, metalness: 0.0000, opacity: 1.0000, density: 0.5000, description: "Grows through water; burns to CO2, steam and ash.", reaction: "Water → Plant · Fire → CO2 + Steam + Ash" },
+    Mat { id: 13, key: "salt", name: "Salt", category: 2, color: [242, 239, 230], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 1.0000, density: 1.4000, description: "Dissolves into brine; brine boils dry back to salt.", reaction: "Water → Brine" },
+    Mat { id: 14, key: "glass", name: "Glass", category: 1, color: [191, 230, 242], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.0600, metalness: 0.0000, opacity: 0.2800, density: 2.5000, description: "Transparent tank wall. Made when lava fuses sand.", reaction: "—" },
+    Mat { id: 15, key: "metal", name: "Metal", category: 1, color: [190, 158, 100], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.2400, metalness: 0.9200, opacity: 1.0000, density: 7.8000, description: "Generic metal. Acid leaves it alone; lava can melt it.", reaction: "Lava → melts (physical)" },
+    Mat { id: 16, key: "gunpowder", name: "Gunpowder", category: 2, color: [43, 43, 47], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9600, metalness: 0.0000, opacity: 1.0000, density: 1.2000, description: "Explodes with fire into nitrogen, CO2 and potassium sulfide.", reaction: "Fire → Nitrogen + CO2 + Potassium Sulfide" },
+    Mat { id: 17, key: "ash", name: "Ash", category: 2, color: [138, 133, 128], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9600, metalness: 0.0000, opacity: 1.0000, density: 0.9000, description: "Mineral residue left after fuel burns. Inert.", reaction: "—" },
+    Mat { id: 18, key: "crystal", name: "Crystal", category: 1, color: [127, 231, 255], emissive: [63, 191, 255], emissive_strength: 2.4000, roughness: 0.1000, metalness: 0.0000, opacity: 1.0000, density: 2.2000, description: "Glows in the dark and grows slowly through water.", reaction: "Water → Crystal" },
+    Mat { id: 19, key: "brine", name: "Brine", category: 3, color: [74, 155, 181], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.1000, metalness: 0.0000, opacity: 0.6600, density: 1.1200, description: "Salt water. Heat boils it down to salt and steam.", reaction: "Heat → Salt + Steam" },
+    Mat { id: 20, key: "mercury", name: "Mercury", category: 3, color: [201, 206, 214], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.0400, metalness: 0.9600, opacity: 1.0000, density: 13.5000, description: "Heavy liquid metal. Sinks through everything; inert.", reaction: "—" },
+    Mat { id: 21, key: "wall", name: "Wall", category: 1, color: [42, 45, 51], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.8000, metalness: 0.0000, opacity: 1.0000, density: 99.0000, description: "Indestructible frame. Nothing reacts with it.", reaction: "—" },
+    Mat { id: 22, key: "hydrogen", name: "Hydrogen", category: 4, color: [214, 232, 255], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 0.2200, density: 0.0700, description: "Flammable gas. Burns with fire to steam; explodes with oxygen.", reaction: "Fire → Steam · Oxygen + Fire → Explosion" },
+    Mat { id: 23, key: "oxygen", name: "Oxygen", category: 4, color: [150, 205, 255], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 0.2600, density: 0.2500, description: "Supports fire and makes hydrogen explosions stronger.", reaction: "Fire → stronger Fire · Hydrogen + Fire → Explosion" },
+    Mat { id: 24, key: "nitrogen", name: "Nitrogen", category: 4, color: [196, 208, 224], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9500, metalness: 0.0000, opacity: 0.2000, density: 0.2200, description: "Inert gas that only drifts and rises.", reaction: "—" },
+    Mat { id: 25, key: "co2", name: "Carbon Dioxide", category: 4, color: [170, 184, 196], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9500, metalness: 0.0000, opacity: 0.3400, density: 0.3500, description: "Heavy gas that sinks and smothers fire. + slaked lime → limestone.", reaction: "Fire → Air · Slaked Lime → Limestone + Water" },
+    Mat { id: 26, key: "methane", name: "Methane", category: 4, color: [188, 214, 168], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 0.2400, density: 0.1300, description: "Flammable gas. Burns to CO2 and steam.", reaction: "Fire → CO2 + Steam" },
+    Mat { id: 27, key: "chlorine", name: "Chlorine", category: 4, color: [196, 222, 86], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 0.4200, density: 0.5000, description: "Toxic yellow-green gas. + hydrogen → HCl; + sodium → salt.", reaction: "Hydrogen + Fire → Hydrogen Chloride · Sodium → Salt" },
+    Mat { id: 28, key: "ammonia", name: "Ammonia", category: 4, color: [204, 214, 232], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 0.3000, density: 0.1400, description: "Alkaline gas. + acid or HCl gas → ammonium chloride; + bleach → chloramine.", reaction: "Acid → Ammonium Chloride · Bleach → Chloramine + Lye" },
+    Mat { id: 29, key: "alcohol", name: "Alcohol", category: 3, color: [214, 232, 240], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.0600, metalness: 0.0000, opacity: 0.4200, density: 0.7900, description: "Clear flammable liquid. Burns to CO2 and steam.", reaction: "Fire → CO2 + Steam" },
+    Mat { id: 30, key: "gasoline", name: "Gasoline", category: 3, color: [226, 186, 92], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.1200, metalness: 0.0000, opacity: 0.7200, density: 0.7400, description: "Very flammable fuel. Burns to CO2 and steam.", reaction: "Fire → CO2 + Steam" },
+    Mat { id: 31, key: "milk", name: "Milk", category: 3, color: [244, 240, 228], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.3000, metalness: 0.0000, opacity: 0.9400, density: 1.0300, description: "White liquid. Curdles into cheese and water with acid.", reaction: "Acid/Vinegar/Lemon → Cheese + Water" },
+    Mat { id: 32, key: "honey", name: "Honey", category: 3, color: [226, 152, 32], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.2500, metalness: 0.0000, opacity: 0.9000, density: 1.4200, description: "Thick golden liquid. + water → syrup; heat → caramel.", reaction: "Water → Syrup · Heat → Caramel + Steam" },
+    Mat { id: 33, key: "sugar", name: "Sugar", category: 2, color: [246, 242, 236], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.8000, metalness: 0.0000, opacity: 1.0000, density: 1.5900, description: "Sweet crystals. + water → syrup; heat → caramel; burns.", reaction: "Water → Syrup · Heat → Caramel + Steam · Fire → CO2 + Steam" },
+    Mat { id: 34, key: "flour", name: "Flour", category: 2, color: [236, 226, 204], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9700, metalness: 0.0000, opacity: 1.0000, density: 0.6000, description: "Fine dust. A spark sets off a fast dust explosion.", reaction: "Fire → CO2 + Steam + Ash" },
+    Mat { id: 35, key: "coal", name: "Coal", category: 1, color: [38, 38, 42], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 1.0000, density: 1.4000, description: "Black rock that burns to CO2 and ash.", reaction: "Fire → CO2 + Ash" },
+    Mat { id: 36, key: "charcoal", name: "Charcoal", category: 1, color: [52, 48, 46], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9500, metalness: 0.0000, opacity: 1.0000, density: 0.5000, description: "Light porous carbon. Burns to CO2 and ash.", reaction: "Fire → CO2 + Ash" },
+    Mat { id: 37, key: "sulfur", name: "Sulfur", category: 2, color: [236, 214, 62], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.8500, metalness: 0.0000, opacity: 1.0000, density: 2.0700, description: "Yellow powder. Burns to toxic sulfur dioxide.", reaction: "Fire → Sulfur Dioxide" },
+    Mat { id: 38, key: "saltpeter", name: "Saltpeter", category: 2, color: [232, 228, 214], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 1.0000, density: 2.1000, description: "Potassium nitrate oxidizer (KNO3). Inert alone; a component of gunpowder.", reaction: "-" },
+    Mat { id: 39, key: "iron", name: "Iron", category: 1, color: [132, 136, 142], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.4200, metalness: 0.8500, opacity: 1.0000, density: 7.8700, description: "Grey metal. Rusts with water and air; acid frees hydrogen.", reaction: "Water + Oxygen → Rust · Acid → Iron(II) Chloride + Hydrogen" },
+    Mat { id: 40, key: "copper", name: "Copper", category: 1, color: [196, 112, 62], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.3000, metalness: 0.9000, opacity: 1.0000, density: 8.9600, description: "Warm metal. + oxygen + heat → copper oxide.", reaction: "Oxygen + Heat → Copper Oxide" },
+    Mat { id: 41, key: "gold", name: "Gold", category: 1, color: [242, 196, 72], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.1800, metalness: 0.9800, opacity: 1.0000, density: 19.3000, description: "Precious metal. Nothing reacts with it.", reaction: "—" },
+    Mat { id: 42, key: "lead", name: "Lead", category: 1, color: [104, 108, 120], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.4500, metalness: 0.8000, opacity: 1.0000, density: 11.3400, description: "Heavy soft metal. Inert to acid and lava.", reaction: "—" },
+    Mat { id: 43, key: "sodium", name: "Sodium", category: 1, color: [222, 222, 228], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.3500, metalness: 0.7500, opacity: 1.0000, density: 0.9700, description: "Soft metal that erupts in water: lye, hydrogen and fire.", reaction: "Water → Lye + Hydrogen + Fire" },
+    Mat { id: 44, key: "calcium", name: "Calcium", category: 1, color: [206, 204, 196], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.5000, metalness: 0.5000, opacity: 1.0000, density: 1.5500, description: "Reacts with water to make slaked lime and hydrogen.", reaction: "Water → Slaked Lime + Hydrogen" },
+    Mat { id: 45, key: "quicklime", name: "Quicklime", category: 1, color: [232, 228, 216], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9200, metalness: 0.0000, opacity: 1.0000, density: 3.3400, description: "Caustic white solid. + water → slaked lime and heat; + acid → calcium chloride.", reaction: "Water → Slaked Lime + Fire · Acid → Calcium Chloride + Water" },
+    Mat { id: 46, key: "slaked_lime", name: "Slaked Lime", category: 1, color: [238, 236, 226], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9500, metalness: 0.0000, opacity: 1.0000, density: 2.2100, description: "White solid. + CO2 → limestone + water; + acid → calcium chloride.", reaction: "CO2 → Limestone + Water · Acid → Calcium Chloride + Water" },
+    Mat { id: 47, key: "limestone", name: "Limestone", category: 1, color: [198, 190, 168], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 1.0000, density: 2.7000, description: "Pale sedimentary rock. Acid fizzes it into calcium chloride, CO2 and water.", reaction: "Acid → Calcium Chloride + CO2 + Water" },
+    Mat { id: 48, key: "rust", name: "Rust", category: 2, color: [154, 78, 38], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9500, metalness: 0.0000, opacity: 1.0000, density: 5.2400, description: "Flaky orange iron oxide. Inert.", reaction: "—" },
+    Mat { id: 49, key: "wax", name: "Wax", category: 1, color: [240, 226, 190], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.5500, metalness: 0.0000, opacity: 1.0000, density: 0.9000, description: "Solid wax. Melts near heat and burns to CO2 and steam.", reaction: "Heat → Liquid Wax · Fire → CO2 + Steam" },
+    Mat { id: 50, key: "liquid_wax", name: "Liquid Wax", category: 3, color: [246, 222, 164], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.2000, metalness: 0.0000, opacity: 0.8800, density: 0.8600, description: "Molten wax. Cools back to solid; burns to CO2 and steam.", reaction: "Cold → Wax · Fire → CO2 + Steam" },
+    Mat { id: 51, key: "plastic", name: "Plastic", category: 1, color: [64, 132, 196], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.3500, metalness: 0.0000, opacity: 1.0000, density: 1.2000, description: "Burns to CO2, steam and ash.", reaction: "Fire → CO2 + Steam + Ash" },
+    Mat { id: 52, key: "rubber", name: "Rubber", category: 1, color: [40, 40, 44], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 1.0000, density: 1.1000, description: "Black rubber. Burns to CO2, steam and ash.", reaction: "Fire → CO2 + Steam + Ash" },
+    Mat { id: 53, key: "paper", name: "Paper", category: 1, color: [236, 230, 212], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 1.0000, density: 0.8000, description: "Thin sheets. Burns to CO2, steam and ash.", reaction: "Fire → CO2 + Steam + Ash" },
+    Mat { id: 54, key: "cloth", name: "Cloth", category: 1, color: [164, 92, 96], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9500, metalness: 0.0000, opacity: 1.0000, density: 0.6000, description: "Woven fabric. Burns to CO2, steam and ash.", reaction: "Fire → CO2 + Steam + Ash" },
+    Mat { id: 55, key: "sponge", name: "Sponge", category: 1, color: [236, 208, 112], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9800, metalness: 0.0000, opacity: 1.0000, density: 0.3000, description: "Porous and dry. Soaks up water.", reaction: "Water → Wet Sponge" },
+    Mat { id: 56, key: "wet_sponge", name: "Wet Sponge", category: 1, color: [196, 170, 96], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 1.0000, density: 0.9000, description: "Soaked sponge. Heat dries it back to sponge and steam.", reaction: "Heat → Sponge + Steam" },
+    Mat { id: 57, key: "soap", name: "Soap", category: 1, color: [244, 238, 222], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.5000, metalness: 0.0000, opacity: 1.0000, density: 1.0000, description: "Slippery bar. Dissolves into soapy water.", reaction: "Water → Soapy Water" },
+    Mat { id: 58, key: "soapy_water", name: "Soapy Water", category: 3, color: [122, 196, 214], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.1000, metalness: 0.0000, opacity: 0.6000, density: 0.9800, description: "Water with dissolved soap. Emulsifies oil without destroying it.", reaction: "—" },
+    Mat { id: 59, key: "vinegar", name: "Vinegar", category: 3, color: [226, 216, 170], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.0800, metalness: 0.0000, opacity: 0.5500, density: 1.0100, description: "Mild acetic acid. + baking soda → sodium acetate, CO2 and water; curdles milk.", reaction: "Baking Soda → Sodium Acetate + CO2 + Water · Milk → Cheese + Water" },
+    Mat { id: 60, key: "baking_soda", name: "Baking Soda", category: 2, color: [244, 244, 240], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9500, metalness: 0.0000, opacity: 1.0000, density: 2.2000, description: "White powder. Fizzes with acid, vinegar or lemon into CO2 and water.", reaction: "Acid → Salt + CO2 + Water · Vinegar → Sodium Acetate + CO2 + Water · Lemon → Sodium Citrate + CO2 + Water" },
+    Mat { id: 61, key: "lemon_juice", name: "Lemon Juice", category: 3, color: [242, 226, 96], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.0800, metalness: 0.0000, opacity: 0.6200, density: 1.0200, description: "Citrus acid. + baking soda → sodium citrate, CO2 and water; curdles milk.", reaction: "Baking Soda → Sodium Citrate + CO2 + Water · Milk → Cheese + Water" },
+    Mat { id: 62, key: "bleach", name: "Bleach", category: 3, color: [214, 240, 232], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.0800, metalness: 0.0000, opacity: 0.5000, density: 1.1000, description: "Pale liquid. + acid → chlorine; + ammonia → chloramine; + H2O2 → oxygen.", reaction: "Acid → Chlorine + Water + Salt · Ammonia → Chloramine + Lye · Hydrogen Peroxide → Salt + Water + Oxygen" },
+    Mat { id: 63, key: "hydrogen_peroxide", name: "Hydrogen Peroxide", category: 3, color: [196, 228, 244], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.0800, metalness: 0.0000, opacity: 0.4500, density: 1.1300, description: "Clear liquid. Heat makes it fizz into water and oxygen; + bleach → oxygen.", reaction: "Heat → Water + Oxygen · Bleach → Salt + Water + Oxygen" },
+    Mat { id: 64, key: "ink", name: "Ink", category: 3, color: [26, 30, 58], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.1000, metalness: 0.0000, opacity: 0.9000, density: 1.0500, description: "Dark liquid that tints water.", reaction: "Water → mixes (physical)" },
+    Mat { id: 65, key: "tnt", name: "TNT", category: 1, color: [196, 62, 48], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.6000, metalness: 0.0000, opacity: 1.0000, density: 1.6500, description: "Blasting charge. Fire sets off a huge explosion: nitrogen, steam, CO and ash.", reaction: "Fire → Nitrogen + Steam + Carbon Monoxide + Ash" },
+    Mat { id: 66, key: "thermite", name: "Thermite", category: 2, color: [122, 86, 66], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 1.0000, density: 3.5000, description: "Metal powder. Burns white-hot into molten iron and slag.", reaction: "Fire → Molten Iron + Slag" },
+    Mat { id: 67, key: "magnesium", name: "Magnesium", category: 1, color: [206, 210, 216], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.4000, metalness: 0.7000, opacity: 1.0000, density: 1.7400, description: "Light metal that burns with a blinding white flame into white ash.", reaction: "Fire → Magnesium Oxide + Fire" },
+    Mat { id: 68, key: "potassium", name: "Potassium", category: 1, color: [212, 206, 198], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.4000, metalness: 0.6000, opacity: 1.0000, density: 0.8600, description: "Soft metal. Erupts in water: potassium hydroxide, hydrogen and fire.", reaction: "Water → Potassium Hydroxide + Hydrogen + Fire" },
+    Mat { id: 69, key: "cement", name: "Cement", category: 2, color: [166, 164, 158], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9700, metalness: 0.0000, opacity: 1.0000, density: 1.4400, description: "Grey powder. Sets hard into concrete with water.", reaction: "Water → Concrete" },
+    Mat { id: 70, key: "concrete", name: "Concrete", category: 1, color: [150, 150, 146], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9200, metalness: 0.0000, opacity: 1.0000, density: 2.4000, description: "Hard set stone mix. Inert.", reaction: "—" },
+    Mat { id: 71, key: "clay", name: "Clay", category: 2, color: [178, 108, 74], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 1.0000, density: 1.8000, description: "Sticky earth. + water → mud; fire bakes it into brick.", reaction: "Water → Mud · Fire → Brick" },
+    Mat { id: 72, key: "brick", name: "Brick", category: 1, color: [164, 74, 54], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 1.0000, density: 1.9000, description: "Fired clay block. Inert.", reaction: "—" },
+    Mat { id: 73, key: "mud", name: "Mud", category: 3, color: [104, 74, 52], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.7000, metalness: 0.0000, opacity: 0.9600, density: 1.6000, description: "Thick wet earth. Heat dries it back to clay and steam.", reaction: "Heat → Clay + Steam" },
+    Mat { id: 74, key: "gravel", name: "Gravel", category: 2, color: [136, 132, 126], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9500, metalness: 0.0000, opacity: 1.0000, density: 2.2000, description: "Small stones. Falls and piles up.", reaction: "—" },
+    Mat { id: 75, key: "dirt", name: "Dirt", category: 2, color: [98, 72, 48], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9800, metalness: 0.0000, opacity: 1.0000, density: 1.3000, description: "Dark soil. With seeds and water it sprouts plants.", reaction: "Seeds + Water → Plant" },
+    Mat { id: 76, key: "seeds", name: "Seeds", category: 2, color: [176, 146, 84], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 1.0000, density: 0.9000, description: "Sprouts into a plant in wet dirt.", reaction: "Dirt + Water → Plant" },
+    Mat { id: 77, key: "leaves", name: "Leaves", category: 1, color: [78, 142, 52], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.8800, metalness: 0.0000, opacity: 1.0000, density: 0.4000, description: "Dry foliage. Burns to CO2, steam and ash.", reaction: "Fire → CO2 + Steam + Ash" },
+    Mat { id: 78, key: "meat", name: "Meat", category: 1, color: [186, 86, 82], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.6000, metalness: 0.0000, opacity: 1.0000, density: 1.0500, description: "Raw meat. Burns to CO2, steam and ash.", reaction: "Fire → CO2 + Steam + Ash" },
+    Mat { id: 79, key: "bread", name: "Bread", category: 1, color: [196, 146, 82], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.8500, metalness: 0.0000, opacity: 1.0000, density: 0.5000, description: "Baked loaf. Burns to CO2, steam and ash.", reaction: "Fire → CO2 + Steam + Ash" },
+    Mat { id: 80, key: "cheese", name: "Cheese", category: 1, color: [242, 202, 92], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.6000, metalness: 0.0000, opacity: 1.0000, density: 1.1000, description: "Curdled milk solid. Burns to CO2, steam and ash.", reaction: "Fire → CO2 + Steam + Ash" },
+    Mat { id: 81, key: "chocolate", name: "Chocolate", category: 1, color: [98, 58, 38], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.5000, metalness: 0.0000, opacity: 1.0000, density: 1.3000, description: "Sweet dark block. Softens and burns to CO2, steam and ash.", reaction: "Fire → CO2 + Steam + Ash" },
+    Mat { id: 82, key: "butter", name: "Butter", category: 1, color: [246, 226, 148], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.4500, metalness: 0.0000, opacity: 1.0000, density: 0.9100, description: "Rich yellow fat. Melts and burns to CO2, steam and ash.", reaction: "Fire → CO2 + Steam + Ash" },
+    Mat { id: 83, key: "egg", name: "Egg", category: 3, color: [244, 232, 196], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.3000, metalness: 0.0000, opacity: 0.9500, density: 1.0300, description: "Raw egg. Heat turns it into cooked egg.", reaction: "Heat → Cooked Egg" },
+    Mat { id: 84, key: "cooked_egg", name: "Cooked Egg", category: 1, color: [242, 226, 176], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.7000, metalness: 0.0000, opacity: 1.0000, density: 1.0500, description: "Set egg white and yolk. Burns to CO2, steam and ash.", reaction: "Fire → CO2 + Steam + Ash" },
+    Mat { id: 85, key: "snow", name: "Snow", category: 2, color: [236, 244, 252], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.7000, metalness: 0.0000, opacity: 0.9200, density: 0.3000, description: "Soft white flakes. Melts near heat; packs into ice in water.", reaction: "Heat → Water · Water → Ice" },
+    Mat { id: 86, key: "obsidian", name: "Obsidian", category: 1, color: [30, 28, 40], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.1200, metalness: 0.0000, opacity: 1.0000, density: 2.6000, description: "Glossy black volcanic glass. Inert.", reaction: "—" },
+    Mat { id: 87, key: "basalt", name: "Basalt", category: 1, color: [62, 64, 70], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 1.0000, density: 3.0000, description: "Dark cooled lava rock. Inert.", reaction: "—" },
+    Mat { id: 88, key: "pumice", name: "Pumice", category: 1, color: [168, 164, 158], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9800, metalness: 0.0000, opacity: 1.0000, density: 0.6000, description: "Light porous volcanic rock. Inert.", reaction: "—" },
+    Mat { id: 89, key: "uranium", name: "Uranium", category: 1, color: [122, 196, 72], emissive: [96, 220, 60], emissive_strength: 1.2000, roughness: 0.3500, metalness: 0.6000, opacity: 1.0000, density: 19.1000, description: "Dense heavy metal. Chemically inert in the sandbox.", reaction: "—" },
+    Mat { id: 90, key: "lye", name: "Lye", category: 1, color: [240, 240, 236], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.8000, metalness: 0.0000, opacity: 1.0000, density: 2.1300, description: "Caustic white solid (NaOH). + oil → soap + water; + acid → salt + water.", reaction: "Oil → Soap + Water · Acid → Salt + Water" },
+    Mat { id: 91, key: "copper_oxide", name: "Copper Oxide", category: 1, color: [42, 40, 44], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.8000, metalness: 0.0000, opacity: 1.0000, density: 6.3000, description: "Black crust formed when copper oxidises. Inert.", reaction: "—" },
+    Mat { id: 92, key: "sulfur_dioxide", name: "Sulfur Dioxide", category: 4, color: [226, 220, 128], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 0.4000, density: 0.6000, description: "Toxic yellow gas from burning sulfur. Currently inert.", reaction: "—" },
+    Mat { id: 93, key: "slag", name: "Slag", category: 1, color: [78, 70, 66], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9500, metalness: 0.0000, opacity: 1.0000, density: 2.9000, description: "Glassy waste from thermite and smelting. Inert.", reaction: "—" },
+    Mat { id: 94, key: "caramel", name: "Caramel", category: 1, color: [176, 98, 34], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.3500, metalness: 0.0000, opacity: 1.0000, density: 1.3000, description: "Browned sugar. Burns to CO2, steam and ash.", reaction: "Fire → CO2 + Steam + Ash" },
+    Mat { id: 95, key: "syrup", name: "Syrup", category: 3, color: [206, 132, 40], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.2000, metalness: 0.0000, opacity: 0.9000, density: 1.3500, description: "Thick sugar syrup. Heat turns it to caramel and steam; burns.", reaction: "Heat → Caramel + Steam · Fire → CO2 + Steam + Ash" },
+    Mat { id: 96, key: "carbon_monoxide", name: "Carbon Monoxide", category: 4, color: [186, 200, 214], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 0.2400, density: 0.9700, description: "Toxic, flammable gas (CO). Burns to carbon dioxide.", reaction: "Fire → Carbon Dioxide" },
+    Mat { id: 97, key: "potassium_sulfide", name: "Potassium Sulfide", category: 1, color: [196, 178, 118], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.8500, metalness: 0.0000, opacity: 1.0000, density: 1.8000, description: "Pale gunpowder residue (K2S). Inert.", reaction: "—" },
+    Mat { id: 98, key: "magnesium_oxide", name: "Magnesium Oxide", category: 1, color: [244, 244, 240], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9500, metalness: 0.0000, opacity: 1.0000, density: 3.5800, description: "White ash left when magnesium burns (MgO). Inert.", reaction: "—" },
+    Mat { id: 99, key: "sodium_acetate", name: "Sodium Acetate", category: 1, color: [238, 240, 244], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.6000, metalness: 0.0000, opacity: 1.0000, density: 1.5300, description: "White salt from vinegar and baking soda. + acid → vinegar + salt.", reaction: "Acid → Vinegar + Salt" },
+    Mat { id: 100, key: "calcium_chloride", name: "Calcium Chloride", category: 1, color: [232, 236, 238], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.7000, metalness: 0.0000, opacity: 1.0000, density: 2.1500, description: "White salt from acid on lime or limestone (CaCl2). Inert.", reaction: "—" },
+    Mat { id: 101, key: "iron_chloride", name: "Iron(II) Chloride", category: 1, color: [150, 178, 150], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.7500, metalness: 0.0000, opacity: 1.0000, density: 3.1600, description: "Pale green salt from iron and acid (FeCl2). Inert.", reaction: "—" },
+    Mat { id: 102, key: "molten_iron", name: "Molten Iron", category: 3, color: [255, 150, 60], emissive: [255, 120, 30], emissive_strength: 3.0000, roughness: 0.4000, metalness: 0.5000, opacity: 1.0000, density: 7.0000, description: "White-hot liquid iron (Fe). Cools to iron on water, ice or snow.", reaction: "Water/Ice/Snow → Iron + Steam" },
+    Mat { id: 103, key: "potassium_hydroxide", name: "Potassium Hydroxide", category: 1, color: [242, 242, 238], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.8000, metalness: 0.0000, opacity: 1.0000, density: 2.0400, description: "Caustic white solid (KOH). + oil → soap + water; + acid → salt + water.", reaction: "Oil → Soap + Water · Acid → Salt + Water" },
+    Mat { id: 104, key: "chloramine", name: "Chloramine", category: 4, color: [214, 226, 150], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 0.3600, density: 0.8800, description: "Toxic gas from bleach and ammonia (NH2Cl).", reaction: "—" },
+    Mat { id: 105, key: "ammonium_chloride", name: "Ammonium Chloride", category: 1, color: [246, 246, 244], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 1.0000, density: 1.5300, description: "White salt from ammonia and acid (NH4Cl). Heat splits it back.", reaction: "Heat → Ammonia + Hydrogen Chloride" },
+    Mat { id: 106, key: "hydrogen_chloride", name: "Hydrogen Chloride", category: 4, color: [200, 228, 190], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.9000, metalness: 0.0000, opacity: 0.3000, density: 1.2700, description: "Acidic gas (HCl). Dissolves in water to acid; + ammonia → white salt.", reaction: "Water → Acid · Ammonia → Ammonium Chloride" },
+    Mat { id: 107, key: "sodium_citrate", name: "Sodium Citrate", category: 1, color: [244, 240, 228], emissive: [0, 0, 0], emissive_strength: 0.0000, roughness: 0.7000, metalness: 0.0000, opacity: 1.0000, density: 1.7000, description: "White salt from lemon juice and baking soda. Inert.", reaction: "—" },
+];
+
+pub fn mat_by_id(id: u32) -> Mat {
+    if id < MAT_COUNT { MATERIALS[id] } else { MATERIALS[0] }
+}
+
+pub fn mat_name(id: u32) -> str {
+    mat_by_id(id).name
+}
+
+pub fn mat_key(id: u32) -> str {
+    mat_by_id(id).key
+}
+
+pub fn mat_category(id: u32) -> u8 {
+    mat_by_id(id).category
+}
+
+// GPU material table: 12 floats per material (color rgb, opacity, emissive rgb, strength, roughness, metalness, density, category).
+pub fn mat_fill_buffer(mut out: [f32]) -> u32 {
+    let n = std.num.min(out.len() / 12u64, MAT_COUNT.to_u64())
+    let i: u64 = 0
+    while i < n {
+        let m = MATERIALS[i]
+        let o = i * 12u64
+        out[o] = m.color[0].to_f32() / 255.0
+        out[o + 1] = m.color[1].to_f32() / 255.0
+        out[o + 2] = m.color[2].to_f32() / 255.0
+        out[o + 3] = m.opacity
+        out[o + 4] = m.emissive[0].to_f32() / 255.0
+        out[o + 5] = m.emissive[1].to_f32() / 255.0
+        out[o + 6] = m.emissive[2].to_f32() / 255.0
+        out[o + 7] = m.emissive_strength
+        out[o + 8] = m.roughness
+        out[o + 9] = m.metalness
+        out[o + 10] = m.density
+        out[o + 11] = m.category.to_f32()
+        i += 1
+    }
+    n.to_u32()
+}
+
+// Find a material id by key; returns 0 when absent.
+pub fn mat_id_by_key(key: str) -> u32 {
+    let i: u32 = 0
+    while i < MAT_COUNT {
+        if MATERIALS[i].key == key { return i }
+        i += 1
+    }
+    0u32
+}

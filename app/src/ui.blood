@@ -1,0 +1,753 @@
+namespace app;
+
+// UI lane: hotbar, filter chips, reactions legend, HUD bridge and shell overlays.
+// Port of web/src/ui/bridge.js + hotbar.js + shell.js. All DOM access goes through Host.dom_*.
+
+const FILTER_IDS: [str; 6] = ["all", "powder", "liquid", "gas", "static", "energy"];
+const FILTER_LABELS: [str; 6] = ["All", "Powders", "Liquids", "Gases", "Solids", "Energy"];
+
+// ---------------------------------------------------------------- string helpers
+
+fn push_u32(mut b: std.bytes.Bytes, v: u32) {
+    b.push_u64(v.to_u64())
+}
+
+fn push_esc(mut b: std.bytes.Bytes, s: str) {
+    let n = s.len()
+    let i: u64 = 0
+    while i < n {
+        let c = s.byte(i)
+        if c == 38u8 { b.push_str("&amp;") }
+        else if c == 60u8 { b.push_str("&lt;") }
+        else if c == 62u8 { b.push_str("&gt;") }
+        else if c == 34u8 { b.push_str("&quot;") }
+        else { b.push_byte(c) }
+        i += 1
+    }
+}
+
+fn ascii_lower(s: str) -> str {
+    let b = std.bytes.Bytes.new()
+    let n = s.len()
+    let i: u64 = 0
+    while i < n {
+        let c = s.byte(i)
+        if c >= 65u8 && c <= 90u8 { b.push_byte(c + 32u8) } else { b.push_byte(c) }
+        i += 1
+    }
+    b.to_str() ?? ""
+}
+
+fn push_rgb(mut b: std.bytes.Bytes, r: u32, g: u32, bl: u32) {
+    b.push_str("rgb(")
+    b.push_u64(r.to_u64())
+    b.push_byte(44u8)
+    b.push_u64(g.to_u64())
+    b.push_byte(44u8)
+    b.push_u64(bl.to_u64())
+    b.push_byte(41u8)
+}
+
+fn mix_ch(c: u8, t: f32, to: f32) -> u32 {
+    let v = c.to_f32()
+    std.f32.round(v + (to - v) * t).to_u32()
+}
+
+fn hotkey_for(key: str) -> str {
+    if key == "sand" { "1" }
+    else if key == "water" { "2" }
+    else if key == "lava" { "3" }
+    else if key == "stone" { "4" }
+    else if key == "wood" { "5" }
+    else if key == "fire" { "6" }
+    else if key == "gunpowder" { "7" }
+    else if key == "acid" { "8" }
+    else if key == "ice" { "9" }
+    else if key == "air" { "RMB" }
+    else { "" }
+}
+
+fn matches_filter(cat: u8, filter: u8) -> bool {
+    if filter == 0u8 { true }
+    else if filter == 1u8 { cat == 2u8 }
+    else if filter == 2u8 { cat == 3u8 }
+    else if filter == 3u8 { cat == 4u8 }
+    else if filter == 4u8 { cat == 1u8 }
+    else if filter == 5u8 { cat == 5u8 }
+    else { false }
+}
+
+// ---------------------------------------------------------------- construction
+
+pub fn ui_new() -> Ui {
+    Ui {
+        canvas: 0u32,
+        hotbar: 0u32,
+        mat_filters: 0u32,
+        mat_search: 0u32,
+        mat_count: 0u32,
+        hotbar_empty: 0u32,
+        hud_hover: 0u32,
+        hud_fps: 0u32,
+        hud_particles: 0u32,
+        hud_tick: 0u32,
+        hud_frame_ms: 0u32,
+        hud_material: 0u32,
+        hud_material_name: 0u32,
+        hud_brush: 0u32,
+        hud_preset: 0u32,
+        hud_toast: 0u32,
+        btn_pause: 0u32,
+        btn_audio: 0u32,
+        touch_erase: 0u32,
+        help_overlay: 0u32,
+        boot_screen: 0u32,
+        boot_status: 0u32,
+        boot_progress: 0u32,
+        error_panel: 0u32,
+        error_badge: 0u32,
+        error_title: 0u32,
+        error_message: 0u32,
+        error_detail: 0u32,
+        error_hint: 0u32,
+        reaction_count: 0u32,
+        reactions_list: 0u32,
+        touch_stick: 0u32,
+        touch_knob: 0u32,
+        preset_btns: [0u32; 6],
+        boot_steps: [0u32; 4],
+        filter_chips: [0u32; 6],
+        slots: std.Vec.filled<u32>(108u64, 0u32),
+        filter: 0u8,
+        query: "",
+        selected_id: -1i32,
+        selected_el: 0u32,
+        brush: 0u32,
+        paused: -1i32,
+        audio_on: -1i32,
+        mode: "",
+        last_hover: "",
+        visible: 108u32,
+        help_open: false,
+        boot_hidden: false,
+        toast_active: false,
+    }
+}
+
+fn init_hotbar(mut u: Ui) needs { Host } {
+    Host.dom_clear(u.hotbar)
+    u.slots = std.Vec.filled<u32>(108u64, 0u32)
+    let id: u32 = 0u32
+    while id < MAT_COUNT {
+        let m = mat_by_id(id)
+        let r = m.color[0].to_u32()
+        let g = m.color[1].to_u32()
+        let bl = m.color[2].to_u32()
+        let hi_r = mix_ch(m.color[0], 0.38, 255.0)
+        let hi_g = mix_ch(m.color[1], 0.38, 255.0)
+        let hi_b = mix_ch(m.color[2], 0.38, 255.0)
+        let lo_r = mix_ch(m.color[0], 0.5, 0.0)
+        let lo_g = mix_ch(m.color[1], 0.5, 0.0)
+        let lo_b = mix_ch(m.color[2], 0.5, 0.0)
+        let key = hotkey_for(m.key)
+
+        let btn = Host.dom_create("button", u.hotbar, 0u32)
+        Host.dom_set_attr(btn, "type", "button")
+        Host.dom_set_attr(btn, "class", "slot")
+
+        let idb = std.bytes.Bytes.new()
+        idb.push_u64(id.to_u64())
+        Host.dom_set_attr(btn, "data-material", idb.to_str() ?? "")
+        Host.dom_set_attr(btn, "data-category", m.key)
+        Host.dom_set_attr(btn, "data-key", m.key)
+
+        let tb = std.bytes.Bytes.new()
+        tb.push_str(m.name)
+        tb.push_str(" — ")
+        tb.push_str(m.description)
+        if m.reaction.len() > 0u64 && m.reaction != "—" {
+            tb.push_str(" (")
+            tb.push_str(m.reaction)
+            tb.push_str(")")
+        }
+        Host.dom_set_attr(btn, "title", tb.to_str() ?? "")
+
+        let ab = std.bytes.Bytes.new()
+        ab.push_str(m.name)
+        if key.len() > 0u64 {
+            ab.push_str(" (")
+            ab.push_str(key)
+            ab.push_str(")")
+        }
+        Host.dom_set_attr(btn, "aria-label", ab.to_str() ?? "")
+
+        let sb = std.bytes.Bytes.new()
+        sb.push_str("--sw:")
+        push_rgb(mut sb, r, g, bl)
+        sb.push_str(";--sw-hi:")
+        push_rgb(mut sb, hi_r, hi_g, hi_b)
+        sb.push_str(";--sw-lo:")
+        push_rgb(mut sb, lo_r, lo_g, lo_b)
+        sb.push_str(";--sw-glow:")
+        if m.emissive_strength > 0.0 {
+            sb.push_str("rgba(")
+            sb.push_u64(m.emissive[0].to_u64())
+            sb.push_byte(44u8)
+            sb.push_u64(m.emissive[1].to_u64())
+            sb.push_byte(44u8)
+            sb.push_u64(m.emissive[2].to_u64())
+            sb.push_str(",0.55)")
+        } else {
+            sb.push_str("rgba(")
+            sb.push_u64(r.to_u64())
+            sb.push_byte(44u8)
+            sb.push_u64(g.to_u64())
+            sb.push_byte(44u8)
+            sb.push_u64(bl.to_u64())
+            sb.push_str(",0.28)")
+        }
+        Host.dom_set_attr(btn, "style", sb.to_str() ?? "")
+
+        let hb = std.bytes.Bytes.new()
+        hb.push_str("<span class=\"swatch\" aria-hidden=\"true\"></span><span class=\"slot-name\">")
+        push_esc(mut hb, m.name)
+        hb.push_str("</span>")
+        if key.len() > 0u64 {
+            hb.push_str("<span class=\"slot-key\">")
+            hb.push_str(key)
+            hb.push_str("</span>")
+        }
+        Host.dom_set_html(btn, hb.to_str() ?? "")
+
+        u.slots[id.to_u64()] = btn
+        id += 1u32
+    }
+}
+
+fn init_filters(mut u: Ui) needs { Host } {
+    Host.dom_clear(u.mat_filters)
+    let i: u32 = 0u32
+    while i < 6u32 {
+        let chip = Host.dom_create("button", u.mat_filters, 0u32)
+        Host.dom_set_attr(chip, "type", "button")
+        Host.dom_set_attr(chip, "class", if i == 0u32 { "chip is-active" } else { "chip" })
+        Host.dom_set_attr(chip, "data-filter", FILTER_IDS[i.to_u64()])
+        Host.dom_set_text(chip, FILTER_LABELS[i.to_u64()])
+        Host.dom_set_attr(chip, "aria-pressed", if i == 0u32 { "true" } else { "false" })
+        u.filter_chips[i.to_u64()] = chip
+        i += 1u32
+    }
+}
+
+fn push_dot(mut b: std.bytes.Bytes, id: u32) {
+    let m = mat_by_id(id)
+    b.push_str("<span class=\"dot\" style=\"--c:")
+    push_rgb(mut b, m.color[0].to_u32(), m.color[1].to_u32(), m.color[2].to_u32())
+    b.push_str(";--glow:")
+    if m.emissive_strength > 0.0 {
+        b.push_str("rgba(")
+        b.push_u64(m.emissive[0].to_u64())
+        b.push_byte(44u8)
+        b.push_u64(m.emissive[1].to_u64())
+        b.push_byte(44u8)
+        b.push_u64(m.emissive[2].to_u64())
+        b.push_str(",0.7)")
+    } else {
+        b.push_str("transparent")
+    }
+    b.push_str("\" title=\"")
+    push_esc(mut b, m.name)
+    b.push_str("\"></span>")
+}
+
+fn push_reaction(mut b: std.bytes.Bytes, mut rows: u32, ins: [str], outs: [str], text: str) {
+    let i: u64 = 0
+    while i < ins.len() {
+        if mat_id_by_key(ins[i]) == 0u32 { return }
+        i += 1
+    }
+    i = 0
+    while i < outs.len() {
+        if mat_id_by_key(outs[i]) == 0u32 { return }
+        i += 1
+    }
+    b.push_str("<div class=\"reaction\"><span class=\"dots\">")
+    i = 0
+    while i < ins.len() {
+        push_dot(mut b, mat_id_by_key(ins[i]))
+        i += 1
+    }
+    b.push_str("</span><span class=\"arrow\">→</span><span class=\"result\"><span class=\"dots\">")
+    i = 0
+    while i < outs.len() {
+        push_dot(mut b, mat_id_by_key(outs[i]))
+        i += 1
+    }
+    b.push_str("</span>")
+    push_esc(mut b, text)
+    b.push_str("</span></div>")
+    rows += 1u32
+}
+
+fn init_legend(mut u: Ui) needs { Host } {
+    let b = std.bytes.Bytes.new()
+    let rows: u32 = 0u32
+    push_reaction(mut b, mut rows, ["fire", "wood", "coal", "paper"], ["co2", "steam", "ash"], "Fuel + Fire → CO₂ + Steam + Ash")
+    push_reaction(mut b, mut rows, ["fire", "gunpowder"], ["nitrogen", "co2", "potassium_sulfide"], "Gunpowder + Fire → N₂ + CO₂ + K₂S")
+    push_reaction(mut b, mut rows, ["fire", "tnt"], ["nitrogen", "steam", "carbon_monoxide", "ash"], "TNT + Fire → N₂ + Steam + CO + Ash")
+    push_reaction(mut b, mut rows, ["fire", "thermite"], ["molten_iron", "slag"], "Thermite + Fire → Molten Iron + Slag")
+    push_reaction(mut b, mut rows, ["acid", "iron"], ["iron_chloride", "hydrogen"], "Acid + Iron → FeCl₂ + Hydrogen")
+    push_reaction(mut b, mut rows, ["acid", "limestone"], ["calcium_chloride", "co2", "water"], "Acid + Limestone → CaCl₂ + CO₂ + Water")
+    push_reaction(mut b, mut rows, ["acid", "lye"], ["salt", "water"], "Acid + Lye → Salt + Water")
+    push_reaction(mut b, mut rows, ["hydrogen", "oxygen", "fire"], ["steam"], "Hydrogen + Oxygen + Fire → Steam")
+    push_reaction(mut b, mut rows, ["fire", "co2"], ["co2"], "CO₂ extinguishes Fire")
+    push_reaction(mut b, mut rows, ["iron", "water", "oxygen"], ["rust"], "Iron + Water + Oxygen → Rust")
+    push_reaction(mut b, mut rows, ["sodium", "water"], ["lye", "hydrogen", "fire"], "Sodium + Water → Lye + Hydrogen + Fire")
+    push_reaction(mut b, mut rows, ["salt", "water"], ["brine"], "Salt + Water → Brine")
+    push_reaction(mut b, mut rows, ["sugar", "water"], ["syrup"], "Sugar + Water → Syrup")
+    push_reaction(mut b, mut rows, ["lye", "oil"], ["soap", "water"], "Lye + Oil → Soap + Water")
+    push_reaction(mut b, mut rows, ["milk", "acid"], ["cheese", "water"], "Milk + Acid → Cheese + Water")
+    push_reaction(mut b, mut rows, ["vinegar", "baking_soda"], ["sodium_acetate", "co2", "water"], "Vinegar + Baking Soda → NaOAc + CO₂ + Water")
+    push_reaction(mut b, mut rows, ["cement", "water"], ["concrete"], "Cement + Water → Concrete")
+    push_reaction(mut b, mut rows, ["lava", "sand"], ["glass"], "Lava + Sand → Glass")
+    push_reaction(mut b, mut rows, ["lava", "water"], ["stone", "steam"], "Lava + Water → Stone + Steam")
+    push_reaction(mut b, mut rows, ["plant", "water"], ["plant"], "Plant + Water → Grows")
+    push_reaction(mut b, mut rows, ["bleach", "ammonia"], ["chloramine", "lye"], "Bleach + Ammonia → Chloramine + Lye")
+    push_reaction(mut b, mut rows, ["hydrogen_peroxide"], ["water", "oxygen"], "Hydrogen Peroxide + Heat → Water + Oxygen")
+    Host.dom_set_html(u.reactions_list, b.to_str() ?? "")
+    let cb = std.bytes.Bytes.new()
+    cb.push_u64(rows.to_u64())
+    cb.push_str(" families")
+    Host.dom_set_text(u.reaction_count, cb.to_str() ?? "")
+}
+
+pub fn ui_init(mut u: Ui) needs { Host } {
+    u.canvas = Host.dom_canvas()
+    if u.canvas == 0u32 { u.canvas = Host.dom_el("game-canvas") }
+    u.hotbar = Host.dom_el("hotbar")
+    u.mat_filters = Host.dom_el("mat-filters")
+    u.mat_search = Host.dom_el("mat-search")
+    u.mat_count = Host.dom_el("mat-count")
+    u.hotbar_empty = Host.dom_el("hotbar-empty")
+    u.hud_hover = Host.dom_el("hud-hover")
+    u.hud_fps = Host.dom_el("hud-fps")
+    u.hud_particles = Host.dom_el("hud-particles")
+    u.hud_tick = Host.dom_el("hud-tick")
+    u.hud_frame_ms = Host.dom_el("hud-frame-ms")
+    u.hud_material = Host.dom_el("hud-material")
+    u.hud_material_name = Host.dom_el("hud-material-name")
+    u.hud_brush = Host.dom_el("hud-brush")
+    u.hud_preset = Host.dom_el("hud-preset")
+    u.hud_toast = Host.dom_el("hud-toast")
+    u.btn_pause = Host.dom_el("btn-pause")
+    u.btn_audio = Host.dom_el("btn-audio")
+    u.touch_erase = Host.dom_query(r#"[data-action="touch-erase"]"#)
+    u.help_overlay = Host.dom_el("help-overlay")
+    u.boot_screen = Host.dom_el("boot-screen")
+    u.boot_status = Host.dom_el("boot-status")
+    u.boot_progress = Host.dom_el("boot-progress")
+    u.error_panel = Host.dom_el("error-panel")
+    u.error_badge = Host.dom_el("error-badge")
+    u.error_title = Host.dom_el("error-title")
+    u.error_message = Host.dom_el("error-message")
+    u.error_detail = Host.dom_el("error-detail")
+    u.error_hint = Host.dom_el("error-hint")
+    u.reaction_count = Host.dom_el("reaction-count")
+    u.reactions_list = Host.dom_el("reactions-list")
+    u.touch_stick = Host.dom_el("touch-stick")
+    u.touch_knob = Host.dom_el("touch-knob")
+
+    let pl = Host.dom_query_all("[data-preset]")
+    let pn = std.num.min(Host.dom_list_len(pl), 6u32)
+    let i: u32 = 0u32
+    while i < pn {
+        u.preset_btns[i.to_u64()] = Host.dom_list_get(pl, i)
+        i += 1u32
+    }
+    Host.dom_list_free(pl)
+
+    let bl = Host.dom_query_all(".boot-steps [data-step]")
+    let bn = std.num.min(Host.dom_list_len(bl), 4u32)
+    i = 0u32
+    while i < bn {
+        u.boot_steps[i.to_u64()] = Host.dom_list_get(bl, i)
+        i += 1u32
+    }
+    Host.dom_list_free(bl)
+
+    Host.dom_set_style(u.canvas, "touch-action", "none")
+    init_hotbar(mut u)
+    init_filters(mut u)
+    init_legend(mut u)
+    ui_apply_filter(mut u)
+}
+
+// ---------------------------------------------------------------- hotbar / filters
+
+fn ui_apply_filter(mut u: Ui) needs { Host } {
+    let visible: u32 = 0u32
+    let id: u32 = 0u32
+    while id < MAT_COUNT {
+        let m = mat_by_id(id)
+        let ok = matches_filter(m.category, u.filter)
+        if ok && u.query.len() > 0u64 {
+            let nm = ascii_lower(m.name)
+            let ky = ascii_lower(m.key)
+            ok = nm.contains(u.query) || ky.contains(u.query)
+        }
+        let slot = u.slots[id.to_u64()]
+        Host.dom_set_hidden(slot, if ok { 0u32 } else { 1u32 })
+        if ok { visible += 1u32 }
+        id += 1u32
+    }
+    u.visible = visible
+    let cb = std.bytes.Bytes.new()
+    if visible == MAT_COUNT {
+        cb.push_str("108 materials")
+    } else {
+        cb.push_u64(visible.to_u64())
+        cb.push_str(" of 108")
+    }
+    Host.dom_set_text(u.mat_count, cb.to_str() ?? "")
+    Host.dom_set_hidden(u.hotbar_empty, if visible > 0u32 { 1u32 } else { 0u32 })
+}
+
+pub fn ui_set_filter(mut u: Ui, filter: u8) needs { Host } {
+    let f = if filter > 5u8 { 5u8 } else { filter }
+    u.filter = f
+    let i: u32 = 0u32
+    while i < 6u32 {
+        let on = i == f.to_u32()
+        Host.dom_set_class(u.filter_chips[i.to_u64()], "is-active", if on { 1u32 } else { 0u32 })
+        Host.dom_set_attr(u.filter_chips[i.to_u64()], "aria-pressed", if on { "true" } else { "false" })
+        i += 1u32
+    }
+    Host.dom_scroll_left(u.hotbar, 0u32)
+    ui_apply_filter(mut u)
+}
+
+pub fn ui_set_query(mut u: Ui, q: str) needs { Host } {
+    u.query = ascii_lower(q.trim())
+    Host.dom_scroll_left(u.hotbar, 0u32)
+    ui_apply_filter(mut u)
+}
+
+// ---------------------------------------------------------------- HUD bridge
+
+pub fn ui_set_selected(mut u: Ui, id: u32) needs { Host } {
+    if id.to_i32() == u.selected_id && u.selected_el != 0u32 { return }
+    if u.selected_el != 0u32 {
+        Host.dom_set_class(u.selected_el, "is-selected", 0u32)
+    }
+    let next: u32 = 0u32
+    if id < MAT_COUNT {
+        next = u.slots[id.to_u64()]
+        Host.dom_set_class(next, "is-selected", 1u32)
+    }
+    u.selected_el = next
+    u.selected_id = id.to_i32()
+    let b = std.bytes.Bytes.new()
+    b.push_u64(id.to_u64())
+    Host.dom_set_text(u.hud_material, b.to_str() ?? "")
+}
+
+pub fn ui_set_brush(mut u: Ui, radius: u32) needs { Host } {
+    u.brush = radius
+    let b = std.bytes.Bytes.new()
+    b.push_u64(radius.to_u64())
+    Host.dom_set_text(u.hud_brush, b.to_str() ?? "")
+}
+
+pub fn ui_set_paused(mut u: Ui, on: bool) needs { Host } {
+    let on_i: i32 = if on { 1i32 } else { 0i32 }
+    if on_i == u.paused { return }
+    u.paused = on_i
+    let on_u: u32 = if on { 1u32 } else { 0u32 }
+    Host.dom_set_class(u.btn_pause, "is-active", on_u)
+    Host.dom_set_attr(u.btn_pause, "aria-pressed", if on { "true" } else { "false" })
+    Host.dom_body_class("is-paused", on_u)
+}
+
+pub fn ui_set_stats(mut u: Ui, fps: f32, particles: u32, tick: u64, frame_ms: f32) needs { Host } {
+    let fb = std.bytes.Bytes.new()
+    let fr = if fps > 0.0 { std.f32.round(fps) } else { 0.0 }
+    fb.push_u64(fr.to_u64())
+    Host.dom_set_text(u.hud_fps, fb.to_str() ?? "")
+
+    let pb = std.bytes.Bytes.new()
+    let digits = std.bytes.Bytes.new()
+    digits.push_u64(particles.to_u64())
+    let d = digits.view_of()
+    let len = d.len()
+    let i: u64 = 0
+    while i < len {
+        if i > 0u64 && (len - i) % 3u64 == 0u64 { pb.push_byte(44u8) }
+        pb.push_byte(d[i])
+        i += 1
+    }
+    Host.dom_set_text(u.hud_particles, pb.to_str() ?? "")
+
+    let tb = std.bytes.Bytes.new()
+    tb.push_u64(tick)
+    Host.dom_set_text(u.hud_tick, tb.to_str() ?? "")
+
+    let mb = std.bytes.Bytes.new()
+    let scaled = std.f32.round(frame_ms * 10.0).to_i32()
+    let neg = scaled < 0i32
+    let abs = if neg { -scaled } else { scaled }
+    if neg { mb.push_str("-") }
+    mb.push_u64((abs / 10i32).to_u64())
+    mb.push_byte(46u8)
+    mb.push_u64((abs % 10i32).to_u64())
+    Host.dom_set_text(u.hud_frame_ms, mb.to_str() ?? "")
+}
+
+pub fn ui_set_hover(mut u: Ui, hit: bool, mat: u32, x: i32, y: i32, z: i32) needs { Host } {
+    let text = if hit {
+        let b = std.bytes.Bytes.new()
+        b.push_str(mat_name(mat))
+        b.push_str(" · ")
+        b.push_i64(x.to_i64())
+        b.push_str(", ")
+        b.push_i64(y.to_i64())
+        b.push_str(", ")
+        b.push_i64(z.to_i64())
+        b.to_str() ?? ""
+    } else {
+        "Aim at the tank"
+    }
+    if text == u.last_hover { return }
+    Host.dom_set_text(u.hud_hover, text)
+    u.last_hover = text
+}
+
+pub fn ui_toast(mut u: Ui, text: str) needs { Host } {
+    Host.dom_set_text(u.hud_toast, text)
+    Host.dom_set_class(u.hud_toast, "is-visible", 1u32)
+    u.toast_active = true
+    Host.dom_set_timeout(2200u32, EV_TIMEOUT)
+}
+
+pub fn ui_on_timeout(mut u: Ui) needs { Host } {
+    Host.dom_set_class(u.hud_toast, "is-visible", 0u32)
+    u.toast_active = false
+}
+
+pub fn ui_set_audio(mut u: Ui, on: bool) needs { Host } {
+    u.audio_on = if on { 1i32 } else { 0i32 }
+    let on_u: u32 = if on { 1u32 } else { 0u32 }
+    Host.dom_set_class(u.btn_audio, "is-active", on_u)
+    Host.dom_set_attr(u.btn_audio, "aria-pressed", if on { "true" } else { "false" })
+}
+
+pub fn ui_set_mode(mut u: Ui, mode: str) needs { Host } {
+    u.mode = mode.clone()
+    let hm = Host.dom_el("hud-mode")
+    Host.dom_set_text(hm, mode)
+    let on = mode == "erase"
+    let on_u: u32 = if on { 1u32 } else { 0u32 }
+    Host.dom_set_class(u.touch_erase, "is-active", on_u)
+    Host.dom_set_attr(u.touch_erase, "aria-pressed", if on { "true" } else { "false" })
+}
+
+pub fn ui_set_preset_active(mut u: Ui, preset_idx: u32) needs { Host } {
+    let i: u32 = 0u32
+    while i < 6u32 {
+        let on = i == preset_idx
+        Host.dom_set_class(u.preset_btns[i.to_u64()], "is-active", if on { 1u32 } else { 0u32 })
+        Host.dom_set_attr(u.preset_btns[i.to_u64()], "aria-pressed", if on { "true" } else { "false" })
+        i += 1u32
+    }
+}
+
+pub fn ui_set_preset_name(mut u: Ui, name: str) needs { Host } {
+    Host.dom_set_text(u.hud_preset, name)
+}
+
+pub fn ui_set_material_name(mut u: Ui, name: str) needs { Host } {
+    Host.dom_set_text(u.hud_material_name, name)
+}
+
+// ---------------------------------------------------------------- shell overlays
+
+pub fn ui_set_boot(mut u: Ui, status: str, pct: f32, step: u32) needs { Host } {
+    if status.len() > 0u64 {
+        Host.dom_set_text(u.boot_status, status)
+    }
+    let p = std.f32.clamp(pct, 0.0, 100.0)
+    let pi = std.f32.round(p).to_u32()
+    let b = std.bytes.Bytes.new()
+    b.push_u64(pi.to_u64())
+    b.push_byte(37u8)
+    Host.dom_set_style(u.boot_progress, "width", b.to_str() ?? "")
+    if step < 4u32 {
+        let i: u32 = 0u32
+        while i < 4u32 {
+            Host.dom_set_class(u.boot_steps[i.to_u64()], "is-done", if i < step { 1u32 } else { 0u32 })
+            Host.dom_set_class(u.boot_steps[i.to_u64()], "is-active", if i == step { 1u32 } else { 0u32 })
+            i += 1u32
+        }
+    }
+}
+
+pub fn ui_hide_boot(mut u: Ui) needs { Host } {
+    ui_set_boot(mut u, "Ready", 100.0, 3u32)
+    let i: u32 = 0u32
+    while i < 4u32 {
+        Host.dom_set_class(u.boot_steps[i.to_u64()], "is-done", 1u32)
+        Host.dom_set_class(u.boot_steps[i.to_u64()], "is-active", 0u32)
+        i += 1u32
+    }
+    Host.dom_set_class(u.boot_screen, "is-hidden", 1u32)
+    Host.dom_body_class("is-ready", 1u32)
+    Host.dom_set_timeout(700u32, EV_TIMEOUT_BOOT)
+}
+
+pub fn ui_on_timeout_boot(mut u: Ui) needs { Host } {
+    Host.dom_set_hidden(u.boot_screen, 1u32)
+    u.boot_hidden = true
+}
+
+fn set_err_field(el: u32, text: str) needs { Host } {
+    Host.dom_set_text(el, text)
+    Host.dom_set_hidden(el, if text.len() > 0u64 { 0u32 } else { 1u32 })
+}
+
+pub fn ui_show_error(mut u: Ui, badge: str, title: str, message: str, detail: str) needs { Host } {
+    set_err_field(u.error_badge, badge)
+    set_err_field(u.error_title, title)
+    set_err_field(u.error_message, message)
+    set_err_field(u.error_detail, detail)
+    Host.dom_set_hidden(u.error_hint, 1u32)
+    Host.dom_set_hidden(u.error_panel, 0u32)
+    Host.dom_set_class(u.boot_screen, "is-hidden", 1u32)
+}
+
+pub fn ui_hide_error(mut u: Ui) needs { Host } {
+    Host.dom_set_hidden(u.error_panel, 1u32)
+}
+
+pub fn ui_help_open(u: Ui) -> bool {
+    u.help_open
+}
+
+pub fn ui_open_help(mut u: Ui) needs { Host } {
+    Host.dom_set_hidden(u.help_overlay, 0u32)
+    u.help_open = true
+    Host.dom_pointer_lock(0u32)
+    let c = Host.dom_query(".help-close")
+    Host.dom_focus(c)
+}
+
+pub fn ui_close_help(mut u: Ui) needs { Host } {
+    Host.dom_set_hidden(u.help_overlay, 1u32)
+    u.help_open = false
+}
+
+pub fn ui_toggle_help(mut u: Ui) needs { Host } {
+    if u.help_open {
+        ui_close_help(mut u)
+    } else {
+        ui_open_help(mut u)
+    }
+}
+
+// ---------------------------------------------------------------- click routing
+
+fn data_equals(buf: [u8], n: u32, s: str) -> bool {
+    if n.to_u64() != s.len() { return false }
+    let i: u64 = 0
+    while i < s.len() {
+        if buf[i] != s.byte(i) { return false }
+        i += 1
+    }
+    true
+}
+
+fn data_u32(buf: [u8], n: u32) -> u32 {
+    let v: u32 = 0u32
+    let lim = n.to_u64()
+    let i: u64 = 0
+    while i < lim {
+        let c = buf[i]
+        if c < 48u8 || c > 57u8 { break }
+        v = v * 10u32 + (c - 48u8).to_u32()
+        i += 1
+    }
+    v
+}
+
+fn action_from_data(buf: [u8], n: u32) -> u32 {
+    if data_equals(buf, n, "reset") { ACT_RESET }
+    else if data_equals(buf, n, "pause") { ACT_PAUSE }
+    else if data_equals(buf, n, "audio") { ACT_AUDIO }
+    else if data_equals(buf, n, "photo") { ACT_PHOTO }
+    else if data_equals(buf, n, "help") { ACT_HELP }
+    else if data_equals(buf, n, "close-help") { ACT_CLOSE_HELP }
+    else if data_equals(buf, n, "touch-erase") { ACT_TOUCH_ERASE }
+    else if data_equals(buf, n, "brush-down") { ACT_BRUSH_DOWN }
+    else if data_equals(buf, n, "brush-up") { ACT_BRUSH_UP }
+    else { ACT_NONE }
+}
+
+fn filter_from_data(buf: [u8], n: u32) -> u32 {
+    if data_equals(buf, n, "all") { 0u32 }
+    else if data_equals(buf, n, "powder") { 1u32 }
+    else if data_equals(buf, n, "liquid") { 2u32 }
+    else if data_equals(buf, n, "gas") { 3u32 }
+    else if data_equals(buf, n, "static") { 4u32 }
+    else if data_equals(buf, n, "energy") { 5u32 }
+    else { 6u32 }
+}
+
+pub fn ui_handle_click(mut u: Ui, target: u32) -> Click needs { Host } {
+    if target != 0u32 && target == u.help_overlay {
+        return Click { kind: 7u8, value: 0u32 }
+    }
+    let t = Host.dom_closest(target, "[data-material],[data-preset],[data-action]")
+    if t != 0u32 {
+        let buf: [u8; 64] = [0u8; 64]
+        let n = Host.dom_get_data(t, "material", buf)
+        if n > 0u32 {
+            return Click { kind: 1u8, value: data_u32(buf, n) }
+        }
+        let n2 = Host.dom_get_data(t, "preset", buf)
+        if n2 > 0u32 {
+            let i: u32 = 0u32
+            while i < PRESET_COUNT {
+                if data_equals(buf, n2, PRESET_IDS[i.to_u64()]) {
+                    return Click { kind: 2u8, value: i }
+                }
+                i += 1u32
+            }
+            return Click { kind: 0u8, value: 0u32 }
+        }
+        let n3 = Host.dom_get_data(t, "action", buf)
+        if n3 > 0u32 {
+            let act = action_from_data(buf, n3)
+            if act != ACT_NONE {
+                return Click { kind: 3u8, value: act }
+            }
+        }
+        return Click { kind: 0u8, value: 0u32 }
+    }
+    let c = Host.dom_closest(target, ".chip")
+    if c != 0u32 {
+        let buf: [u8; 64] = [0u8; 64]
+        let n = Host.dom_get_data(c, "filter", buf)
+        if n > 0u32 {
+            let f = filter_from_data(buf, n)
+            if f <= 5u32 {
+                return Click { kind: 4u8, value: f }
+            }
+        }
+        return Click { kind: 0u8, value: 0u32 }
+    }
+    if Host.dom_closest(target, "#error-retry") != 0u32 {
+        return Click { kind: 5u8, value: 0u32 }
+    }
+    if Host.dom_closest(target, "#error-dismiss") != 0u32 {
+        return Click { kind: 6u8, value: 0u32 }
+    }
+    Click { kind: 0u8, value: 0u32 }
+}

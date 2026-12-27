@@ -1,0 +1,447 @@
+namespace app;
+
+// Shared state types and constants for the Blood app (docs/APP_MODULES.md).
+// Every module in app/src is in namespace app and operates on these structs.
+
+// ---------------------------------------------------------------- material ids
+pub const MAT_AIR: u32 = 0;
+pub const MAT_STONE: u32 = 1;
+pub const MAT_SAND: u32 = 2;
+pub const MAT_WATER: u32 = 3;
+pub const MAT_LAVA: u32 = 4;
+pub const MAT_ICE: u32 = 6;
+pub const MAT_WOOD: u32 = 7;
+pub const MAT_FIRE: u32 = 8;
+pub const MAT_ACID: u32 = 10;
+pub const MAT_GUNPOWDER: u32 = 16;
+
+pub const HOTBAR_IDS: [u32; 9] = [2, 3, 4, 1, 7, 8, 16, 10, 6];
+
+// ---------------------------------------------------------------- presets
+pub const PRESET_COUNT: u32 = 6;
+pub const PRESET_IDS: [str; 6] = ["diorama", "volcano", "geyser", "glacier", "reactor", "chemistry"];
+pub const PRESET_NAMES: [str; 6] = ["Alchemist Lab", "Volcano", "Geyser", "Glacier", "Reactor", "Chemistry Lab"];
+pub const PRESET_BLURBS: [str; 6] = [
+    "The lab is rebuilt with a small starter pile of elements.",
+    "Lava spills down the cone into the pond — watch steam and stone form.",
+    "Water hits a lava chamber and steam shoots up the stone chimney.",
+    "Ice, meltwater and crystals — with a lava vent melting the glacier foot.",
+    "A torch burns down to an oil ring and a gunpowder core inside a metal bay.",
+    "16 glass trays, one reaction each: sodium, TNT, thermite, bleach, snow, seeds and more.",
+];
+
+// ---------------------------------------------------------------- actions
+pub const ACT_NONE: u32 = 0;
+pub const ACT_RESET: u32 = 1;
+pub const ACT_PAUSE: u32 = 2;
+pub const ACT_AUDIO: u32 = 3;
+pub const ACT_PHOTO: u32 = 4;
+pub const ACT_HELP: u32 = 5;
+pub const ACT_CLOSE_HELP: u32 = 6;
+pub const ACT_TOUCH_ERASE: u32 = 7;
+pub const ACT_BRUSH_DOWN: u32 = 8;
+pub const ACT_BRUSH_UP: u32 = 9;
+pub const ACT_RELOAD: u32 = 10;
+pub const ACT_DISMISS_ERROR: u32 = 11;
+
+// ---------------------------------------------------------------- event kinds (app_event)
+pub const EV_POINTER_DOWN: u32 = 1;
+pub const EV_POINTER_MOVE: u32 = 2;
+pub const EV_POINTER_UP: u32 = 3;
+pub const EV_POINTER_CANCEL: u32 = 4;
+pub const EV_MOUSE_DOWN: u32 = 5;
+pub const EV_MOUSE_MOVE: u32 = 6;
+pub const EV_MOUSE_UP: u32 = 7;
+pub const EV_WHEEL: u32 = 8;
+pub const EV_KEY_DOWN: u32 = 9;
+pub const EV_KEY_UP: u32 = 10;
+pub const EV_CLICK: u32 = 11;
+pub const EV_INPUT: u32 = 12;
+pub const EV_RESIZE: u32 = 13;
+pub const EV_LOCK_CHANGE: u32 = 14;
+pub const EV_VISIBILITY: u32 = 15;
+pub const EV_BLUR: u32 = 16;
+pub const EV_TIMEOUT: u32 = 17;
+pub const EV_PHOTO: u32 = 18;
+pub const EV_ERROR: u32 = 19;
+pub const EV_STICK_DOWN: u32 = 20;
+pub const EV_STICK_MOVE: u32 = 21;
+pub const EV_STICK_UP: u32 = 22;
+pub const EV_STICK_CANCEL: u32 = 23;
+pub const EV_STICK_LOST: u32 = 24;
+pub const EV_TIMEOUT_BOOT: u32 = 25;
+pub const EV_TIMEOUT_PHOTO: u32 = 26;
+
+// ---------------------------------------------------------------- key codes
+pub const KEY_OTHER: u32 = 0;
+pub const KEY_W: u32 = 1;
+pub const KEY_A: u32 = 2;
+pub const KEY_S: u32 = 3;
+pub const KEY_D: u32 = 4;
+pub const KEY_UP: u32 = 5;
+pub const KEY_DOWN: u32 = 6;
+pub const KEY_LEFT: u32 = 7;
+pub const KEY_RIGHT: u32 = 8;
+pub const KEY_SPACE: u32 = 9;
+pub const KEY_C: u32 = 10;
+pub const KEY_CTRL_L: u32 = 11;
+pub const KEY_CTRL_R: u32 = 12;
+pub const KEY_SHIFT_L: u32 = 13;
+pub const KEY_SHIFT_R: u32 = 14;
+pub const KEY_ESCAPE: u32 = 15;
+pub const KEY_BRACKET_L: u32 = 16;
+pub const KEY_BRACKET_R: u32 = 17;
+pub const KEY_ENTER: u32 = 18;
+pub const KEY_TAB: u32 = 19;
+pub const KEY_DIGIT_1: u32 = 20;
+pub const KEY_DIGIT_9: u32 = 28;
+pub const KEY_R: u32 = 30;
+pub const KEY_P: u32 = 31;
+pub const KEY_H: u32 = 32;
+pub const KEY_M: u32 = 33;
+pub const KEY_E: u32 = 34;
+pub const KEY_Q: u32 = 35;
+pub const KEY_COUNT: u32 = 36;
+
+// ---------------------------------------------------------------- shared view structs
+pub struct Click {
+    pub kind: u8,
+    pub value: u32,
+}
+
+pub struct CameraView {
+    pub pos: [f32; 3],
+    pub forward: [f32; 3],
+    pub right: [f32; 3],
+    pub up: [f32; 3],
+    pub fov_y: f32,
+    pub near: f32,
+    pub far: f32,
+}
+
+pub struct Selection {
+    pub hit: bool,
+    pub x: i32,
+    pub y: i32,
+    pub z: i32,
+    pub nx: f32,
+    pub ny: f32,
+    pub nz: f32,
+    pub radius: f32,
+    pub mat: u32,
+    pub hit_x: i32,
+    pub hit_y: i32,
+    pub hit_z: i32,
+}
+
+// ---------------------------------------------------------------- renderer state
+pub struct Render {
+    pub format: u32,
+    pub profile: u8,
+    pub max_dpr: f32,
+    pub min_scale: f32,
+    pub quality: f32,
+    pub shadow_taps: f32,
+    pub bloom_passes: u32,
+    pub w: i32,
+    pub h: i32,
+    pub d: i32,
+    pub css_w: f32,
+    pub css_h: f32,
+    pub dpr: f32,
+    pub render_scale: f32,
+    pub render_w: u32,
+    pub render_h: u32,
+    pub bloom_w: u32,
+    pub bloom_h: u32,
+    pub tw: u32,
+    pub th: u32,
+    pub adaptive: bool,
+    pub frame: u32,
+    pub ema: f32,
+    pub last_frame: f64,
+    pub has_last_frame: bool,
+    pub scale_cooldown: i32,
+    pub fps: f32,
+    pub grid_words: Vec<u32>,
+    pub grid_dirty: bool,
+    pub destroyed: bool,
+    pub lost: bool,
+    pub uniform_buf: u32,
+    pub post_bright: u32,
+    pub post_blur_h: u32,
+    pub post_blur_v: u32,
+    pub post_blur_h2: u32,
+    pub post_blur_v2: u32,
+    pub post_comp: u32,
+    pub mat_buf: u32,
+    pub grid_buf: u32,
+    pub sampler: u32,
+    pub scene_bgl: u32,
+    pub post_bgl: u32,
+    pub scene_pl: u32,
+    pub post_pl: u32,
+    pub scene_pipeline: u32,
+    pub bright_pipeline: u32,
+    pub blur_pipeline: u32,
+    pub composite_pipeline: u32,
+    pub scene_bg: u32,
+    pub bright_bg: u32,
+    pub blur_h_bg: u32,
+    pub blur_v_bg: u32,
+    pub blur_h2_bg: u32,
+    pub blur_v2_bg: u32,
+    pub composite_bg: u32,
+    pub scene_tex: u32,
+    pub scene_view: u32,
+    pub bloom_a: u32,
+    pub bloom_a_view: u32,
+    pub bloom_b: u32,
+    pub bloom_b_view: u32,
+    pub final_tex: u32,
+    pub final_view: u32,
+    pub sun_dir: [f32; 3],
+    pub uniform: [f32; 52],
+    pub post_scratch: [f32; 8],
+    pub init_error: str,
+}
+
+// ---------------------------------------------------------------- effects GPU state
+pub struct FxGpu {
+    pub ready: bool,
+    pub mobile: bool,
+    pub capacity: u32,
+    pub max_heat: u32,
+    pub max_waves: u32,
+    pub spawn_budget: u32,
+    pub rate_q16: u32,
+    pub bgl: u32,
+    pub layout: u32,
+    pub post_pipeline: u32,
+    pub alpha_pipeline: u32,
+    pub add_pipeline: u32,
+    pub frame_buf: u32,
+    pub particle_buf: u32,
+    pub sampler: u32,
+    pub fallback_tex: u32,
+    pub fallback_view: u32,
+    pub src_tex: u32,
+    pub src_view: u32,
+    pub bind_group: u32,
+    pub width: u32,
+    pub height: u32,
+    pub dpr: f32,
+    pub particle_count: u32,
+    pub heat_count: u32,
+    pub wave_count: u32,
+    pub explosions: u32,
+    pub trauma: f32,
+    pub flash: f32,
+    pub ca_pulse: f32,
+    pub flash_kind: u32,
+    pub frame_data: [f32; 156],
+    pub last_tick: u64,
+    pub has_last_tick: bool,
+    pub cam: [f32; 16],
+    pub particles: Vec<f32>,
+    pub frame_block: [f32; 128],
+    pub stats: [u32; 8],
+    pub init_error: str,
+}
+
+// ---------------------------------------------------------------- UI state
+pub struct Ui {
+    pub canvas: u32,
+    pub hotbar: u32,
+    pub mat_filters: u32,
+    pub mat_search: u32,
+    pub mat_count: u32,
+    pub hotbar_empty: u32,
+    pub hud_hover: u32,
+    pub hud_fps: u32,
+    pub hud_particles: u32,
+    pub hud_tick: u32,
+    pub hud_frame_ms: u32,
+    pub hud_material: u32,
+    pub hud_material_name: u32,
+    pub hud_brush: u32,
+    pub hud_preset: u32,
+    pub hud_toast: u32,
+    pub btn_pause: u32,
+    pub btn_audio: u32,
+    pub touch_erase: u32,
+    pub help_overlay: u32,
+    pub boot_screen: u32,
+    pub boot_status: u32,
+    pub boot_progress: u32,
+    pub error_panel: u32,
+    pub error_badge: u32,
+    pub error_title: u32,
+    pub error_message: u32,
+    pub error_detail: u32,
+    pub error_hint: u32,
+    pub reaction_count: u32,
+    pub reactions_list: u32,
+    pub touch_stick: u32,
+    pub touch_knob: u32,
+    pub preset_btns: [u32; 6],
+    pub boot_steps: [u32; 4],
+    pub filter_chips: [u32; 6],
+    pub slots: Vec<u32>,
+    pub filter: u8,
+    pub query: str,
+    pub selected_id: i32,
+    pub selected_el: u32,
+    pub brush: u32,
+    pub paused: i32,
+    pub audio_on: i32,
+    pub mode: str,
+    pub last_hover: str,
+    pub visible: u32,
+    pub help_open: bool,
+    pub boot_hidden: bool,
+    pub toast_active: bool,
+}
+
+// ---------------------------------------------------------------- audio state
+pub struct Voice {
+    pub active: bool,
+    pub kind: u8,
+    pub phase: f32,
+    pub freq: f32,
+    pub freq_end: f32,
+    pub t: f32,
+    pub dur: f32,
+    pub gain: f32,
+    pub attack: f32,
+    pub noise_state: u32,
+    pub lp: f32,
+    pub bp: f32,
+    pub filter_mode: u8,
+    pub cutoff: f32,
+    pub cutoff_end: f32,
+    pub q: f32,
+}
+
+pub struct Audio {
+    pub enabled: bool,
+    pub unlocked: bool,
+    pub sample_rate: f32,
+    pub voices: [Voice; 24],
+    pub master: f32,
+    pub last_click: f64,
+    pub last_pour: f64,
+    pub last_fire: f64,
+    pub last_bubble: f64,
+    pub last_explosion: f64,
+    pub last_thump: f64,
+    pub time: f64,
+    pub rng: u32,
+    pub pcm: Vec<f32>,
+    pub init_error: str,
+}
+
+// ---------------------------------------------------------------- game state
+pub struct CameraState {
+    pub pos: [f32; 3],
+    pub vel: [f32; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+    pub fov_y: f32,
+    pub near: f32,
+    pub far: f32,
+    pub intro: bool,
+    pub it: f32,
+    pub idur: f32,
+    pub to_pos: [f32; 3],
+    pub to_yaw: f32,
+    pub to_pitch: f32,
+    pub center: [f32; 3],
+    pub a0: f32,
+    pub a1: f32,
+    pub r0: f32,
+    pub r1: f32,
+    pub h0: f32,
+    pub h1: f32,
+    pub yaw0: f32,
+    pub pitch0: f32,
+}
+
+pub struct Game {
+    pub sim: u64,
+    pub dims_w: i32,
+    pub dims_h: i32,
+    pub dims_d: i32,
+    pub selected: u32,
+    pub brush: u32,
+    pub paused: bool,
+    pub preset_idx: u32,
+    pub touch_erase: bool,
+    pub running: bool,
+    pub keys: [bool; 36],
+    pub mouse_left: bool,
+    pub mouse_right: bool,
+    pub place_acc: f32,
+    pub erase_acc: f32,
+    pub sel: Selection,
+    pub hover_key: str,
+    pub time: f32,
+    pub poll_acc: f32,
+    pub counts: [u32; 5],
+    pub has_counts: bool,
+    pub cam: CameraState,
+    pub view: CameraView,
+    pub stick_active: bool,
+    pub stick_id: f64,
+    pub stick_cx: f32,
+    pub stick_cy: f32,
+    pub stick_radius: f32,
+    pub stick_x: f32,
+    pub stick_y: f32,
+    pub look_active: bool,
+    pub look_id: f64,
+    pub look_x: f32,
+    pub look_y: f32,
+    pub look_t: f64,
+    pub look_moved: f32,
+    pub touch: bool,
+    pub sensitivity: f32,
+    pub intro_enabled: bool,
+    pub stick_el: u32,
+    pub knob_el: u32,
+    pub locked: bool,
+    pub rng: u32,
+}
+
+// ---------------------------------------------------------------- app state
+pub struct App {
+    pub sim: u64,
+    pub gpu_status: u32,
+    pub gpu_format: u32,
+    pub gpu_info: str,
+    pub render: Render,
+    pub fx: FxGpu,
+    pub ui: Ui,
+    pub game: Game,
+    pub audio: Audio,
+    pub ready: bool,
+    pub boot_ms: f64,
+    pub started_at: f64,
+    pub fps: f64,
+    pub frame_ms: f64,
+    pub grid: Vec<u8>,
+    pub grid_tick: u64,
+    pub grid_preset: u32,
+    pub sim_acc: f64,
+    pub last_now: f64,
+    pub has_last_now: bool,
+    pub hud_timer: f64,
+    pub fps_window: f64,
+    pub fps_frames: u32,
+    pub time: f64,
+    pub frame_count: u64,
+    pub photo_pending: bool,
+    pub error_msg: str,
+    pub mat_buf_floats: Vec<f32>,
+    pub counts_tmp: [u32; 108],
+}

@@ -1,0 +1,304 @@
+namespace app;
+
+// Procedural PCM synthesizer (port of web/src/game/audio.js).
+// Voices are mixed into a 2048-sample mono buffer each frame and submitted to the host.
+
+const VOICE_COUNT: u32 = 24u32;
+const PCM_MAX: u32 = 2048u32;
+const TWO_PI: f32 = 6.283185307179586;
+
+fn voice_default() -> Voice {
+    Voice {
+        active: false,
+        kind: 0u8,
+        phase: 0.0,
+        freq: 0.0,
+        freq_end: 0.0,
+        t: 0.0,
+        dur: 0.0,
+        gain: 0.0,
+        attack: 0.005,
+        noise_state: 0x9E3779B9u32,
+        lp: 0.0,
+        bp: 0.0,
+        filter_mode: 0u8,
+        cutoff: 0.0,
+        cutoff_end: 0.0,
+        q: 0.8,
+    }
+}
+
+pub fn audio_new() -> Audio {
+    Audio {
+        enabled: false,
+        unlocked: false,
+        sample_rate: 48000.0,
+        voices: [
+            voice_default(), voice_default(), voice_default(), voice_default(),
+            voice_default(), voice_default(), voice_default(), voice_default(),
+            voice_default(), voice_default(), voice_default(), voice_default(),
+            voice_default(), voice_default(), voice_default(), voice_default(),
+            voice_default(), voice_default(), voice_default(), voice_default(),
+            voice_default(), voice_default(), voice_default(), voice_default(),
+        ],
+        master: 0.5,
+        last_click: -10.0,
+        last_pour: -10.0,
+        last_fire: -10.0,
+        last_bubble: -10.0,
+        last_explosion: -10.0,
+        last_thump: -10.0,
+        time: 0.0,
+        rng: 0x1234567u32,
+        pcm: std.Vec.filled<f32>(2048u64, 0.0),
+        init_error: "",
+    }
+}
+
+pub fn audio_init(mut a: Audio) {
+    for i in 0..24u32 {
+        a.voices[i].active = false
+    }
+    for i in 0..2048u32 {
+        a.pcm[i] = 0.0
+    }
+    a.time = 0.0
+}
+
+pub fn audio_unlock(mut a: Audio) -> bool needs { Host } {
+    if a.unlocked { return true }
+    let sr = Host.audio_unlock()
+    if sr > 0u32 {
+        a.unlocked = true
+        a.sample_rate = sr.to_f32()
+        return true
+    }
+    false
+}
+
+pub fn audio_set_enabled(mut a: Audio, on: bool) needs { Host } {
+    a.enabled = on
+    Host.audio_set_enabled(if on { 1u32 } else { 0u32 })
+    if on && !a.unlocked {
+        let _ = audio_unlock(mut a)
+    }
+}
+
+pub fn audio_toggle(mut a: Audio) -> bool needs { Host } {
+    let on = !a.enabled
+    audio_set_enabled(mut a, on)
+    on
+}
+
+fn rand01(mut a: Audio) -> f32 {
+    let x = a.rng
+    x = x ^ (x << 13u32)
+    x = x ^ (x >> 17u32)
+    x = x ^ (x << 5u32)
+    a.rng = x
+    (x >> 8u32).to_f32() * (1.0 / 16777216.0)
+}
+
+fn last_for(a: Audio, which: u8) -> f64 {
+    if which == 0u8 { a.last_click }
+    else if which == 1u8 { a.last_pour }
+    else if which == 2u8 { a.last_fire }
+    else if which == 3u8 { a.last_bubble }
+    else if which == 4u8 { a.last_explosion }
+    else { a.last_thump }
+}
+
+fn set_last(mut a: Audio, which: u8, t: f64) {
+    if which == 0u8 { a.last_click = t }
+    else if which == 1u8 { a.last_pour = t }
+    else if which == 2u8 { a.last_fire = t }
+    else if which == 3u8 { a.last_bubble = t }
+    else if which == 4u8 { a.last_explosion = t }
+    else { a.last_thump = t }
+}
+
+fn ready(mut a: Audio, which: u8, min_gap: f64) -> bool {
+    if !a.enabled || !a.unlocked { return false }
+    let last = last_for(a, which)
+    if a.time - last < min_gap { return false }
+    set_last(mut a, which, a.time)
+    true
+}
+
+fn alloc_voice(mut a: Audio) -> u32 {
+    for i in 0..24u32 {
+        if !a.voices[i].active { return i }
+    }
+    0u32
+}
+
+fn spawn_tone(mut a: Audio, kind: u8, f0: f32, f1: f32, dur: f32, gain: f32, attack: f32) {
+    let idx = alloc_voice(mut a)
+    let seed = a.rng
+    a.voices[idx] = Voice {
+        active: true,
+        kind,
+        phase: 0.0,
+        freq: f0,
+        freq_end: f1,
+        t: 0.0,
+        dur,
+        gain,
+        attack,
+        noise_state: seed | 1u32,
+        lp: 0.0,
+        bp: 0.0,
+        filter_mode: 0u8,
+        cutoff: 0.0,
+        cutoff_end: 0.0,
+        q: 0.8,
+    }
+}
+
+fn spawn_noise(mut a: Audio, filter_mode: u8, freq: f32, freq_end: f32, q: f32, gain: f32, attack: f32, dur: f32) {
+    let idx = alloc_voice(mut a)
+    let seed = a.rng
+    a.voices[idx] = Voice {
+        active: true,
+        kind: 0u8,
+        phase: 0.0,
+        freq: 0.0,
+        freq_end: 0.0,
+        t: 0.0,
+        dur,
+        gain,
+        attack,
+        noise_state: seed | 1u32,
+        lp: 0.0,
+        bp: 0.0,
+        filter_mode,
+        cutoff: freq,
+        cutoff_end: freq_end,
+        q,
+    }
+}
+
+pub fn audio_click(mut a: Audio) needs { Host } {
+    if !ready(mut a, 0u8, 0.03) { return }
+    spawn_tone(mut a, 1u8, 720.0, 480.0, 0.05, 0.07, 0.005)
+}
+
+pub fn audio_pour(mut a: Audio, mat_id: u32) needs { Host } {
+    if !ready(mut a, 1u8, 0.06) { return }
+    if mat_id == 0u32 {
+        spawn_noise(mut a, 2u8, 1800.0, 0.0, 0.8, 0.05, 0.005, 0.12)
+        return
+    }
+    if mat_id == 4u32 {
+        spawn_noise(mut a, 1u8, 420.0, 160.0, 0.8, 0.14, 0.005, 0.22)
+        spawn_tone(mut a, 2u8, 70.0, 48.0, 0.2, 0.03, 0.005)
+        return
+    }
+    if mat_id == 10u32 {
+        spawn_noise(mut a, 3u8, 2600.0, 0.0, 2.5, 0.08, 0.005, 0.16)
+        return
+    }
+    if mat_id == 8u32 {
+        audio_fire(mut a)
+        return
+    }
+    if mat_id == 16u32 {
+        spawn_noise(mut a, 3u8, 900.0, 0.0, 1.2, 0.07, 0.005, 0.1)
+        return
+    }
+    spawn_noise(mut a, 3u8, 1500.0, 900.0, 0.9, 0.09, 0.005, 0.16)
+}
+
+pub fn audio_fire(mut a: Audio) needs { Host } {
+    if !ready(mut a, 2u8, 0.045) { return }
+    let r1 = rand01(mut a)
+    let r2 = rand01(mut a)
+    spawn_noise(mut a, 3u8, 700.0 + r1 * 900.0, 0.0, 1.4, 0.09, 0.005, 0.05 + r2 * 0.05)
+}
+
+pub fn audio_bubble(mut a: Audio) needs { Host } {
+    if !ready(mut a, 3u8, 0.07) { return }
+    let f = 260.0 + rand01(mut a) * 240.0
+    spawn_tone(mut a, 0u8, f, f * 1.9, 0.09, 0.06, 0.005)
+}
+
+pub fn audio_explosion(mut a: Audio) needs { Host } {
+    if !ready(mut a, 4u8, 0.2) { return }
+    spawn_noise(mut a, 1u8, 1100.0, 90.0, 0.8, 0.5, 0.004, 0.7)
+    spawn_tone(mut a, 0u8, 120.0, 30.0, 0.55, 0.42, 0.004)
+    spawn_tone(mut a, 1u8, 62.0, 24.0, 0.4, 0.25, 0.004)
+}
+
+pub fn audio_thump(mut a: Audio) needs { Host } {
+    if !ready(mut a, 5u8, 0.1) { return }
+    spawn_tone(mut a, 0u8, 110.0, 45.0, 0.18, 0.22, 0.005)
+}
+
+pub fn audio_frame(mut a: Audio, dt: f32) needs { Host } {
+    a.time += dt.to_f64()
+    if !a.enabled || !a.unlocked { return }
+    let nf = std.f32.clamp(std.f32.round(a.sample_rate * dt), 0.0, 2048.0)
+    let n = nf.to_u32()
+    if n == 0u32 { return }
+    let sr = a.sample_rate
+    let dt_s = 1.0 / sr
+    let master = a.master
+    for i in 0..n {
+        let mix: f32 = 0.0
+        for vi in 0..24u32 {
+            let v = a.voices[vi]
+            if !v.active { continue }
+            let t = v.t
+            if t >= v.dur {
+                v.active = false
+                a.voices[vi] = v
+                continue
+            }
+            let sample: f32 = 0.0
+            if v.filter_mode == 0u8 {
+                let freq_inst = if v.freq_end > 0.0 { v.freq * std.f32.pow(v.freq_end / v.freq, t / v.dur) } else { v.freq }
+                let phase = v.phase + freq_inst * dt_s
+                v.phase = phase - std.f32.floor(phase)
+                let frac = v.phase
+                if v.kind == 0u8 {
+                    sample = std.f32.sin(TWO_PI * frac)
+                } else if v.kind == 1u8 {
+                    sample = 4.0 * std.f32.abs(frac - 0.5) - 1.0
+                } else if v.kind == 2u8 {
+                    sample = 2.0 * frac - 1.0
+                } else {
+                    sample = if frac < 0.5 { 1.0 } else { -1.0 }
+                }
+            } else {
+                let cutoff_inst = if v.cutoff_end > 0.0 { v.cutoff * std.f32.pow(v.cutoff_end / v.cutoff, t / v.dur) } else { v.cutoff }
+                let x = v.noise_state
+                x = x ^ (x << 13u32)
+                x = x ^ (x >> 17u32)
+                x = x ^ (x << 5u32)
+                v.noise_state = x
+                let white = (x >> 8u32).to_f32() * (1.0 / 8388608.0) - 1.0
+                let f = std.f32.clamp(2.0 * std.f32.sin(3.141592653589793 * cutoff_inst / sr), 0.0, 1.0)
+                let qv = 1.0 / std.f32.max(v.q, 0.2)
+                let low = v.lp + f * v.bp
+                let high = white - low - qv * v.bp
+                let band = v.bp + f * high
+                v.lp = low
+                v.bp = band
+                if v.filter_mode == 1u8 { sample = low }
+                else if v.filter_mode == 2u8 { sample = high }
+                else if v.filter_mode == 3u8 { sample = band }
+                else { sample = white }
+            }
+            let g = if t < v.attack {
+                v.gain * (t / v.attack)
+            } else {
+                v.gain * std.f32.exp(-5.5 * (t - v.attack) / std.f32.max(v.dur - v.attack, 0.001))
+            }
+            mix += sample * g
+            v.t = t + dt_s
+            a.voices[vi] = v
+        }
+        a.pcm[i] = std.f32.clamp(mix * master, -1.0, 1.0)
+    }
+    Host.audio_submit(a.pcm.view_of()[0..n.to_u64()], 1u32)
+}
