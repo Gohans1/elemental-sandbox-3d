@@ -29,11 +29,11 @@ Simulation (`sim_step(1)`, quick run: 3 warmup, 20 runs):
 
 Web (vsync-capped, quick run: 3 s samples):
 
-- desktop 1440×900, diorama: 56.5 fps, frame mean 17.66 ms, p95 18.20 ms, max 19.00 ms, scale 1, profile 0, JS heap 1.88 MB
-- desktop 1920×1080, diorama: 56.7 fps, frame mean 17.63 ms, p95 18.40 ms, max 19.50 ms, scale 0.9 (quick sample right after resize; steady state 1.0), profile 0, heap 2.13 MB
-- desktop 1920×1080, Chemistry Lab preset: 56.4 fps, frame mean 17.70 ms, p95 18.30 ms, max 18.60 ms, scale 0.9, profile 0, heap 2.31 MB
-- mobile 844×390 (forced touch + Android UA, dpr 2): 56.2 fps, frame mean 17.76 ms, p95 18.40 ms, max 22.00 ms, scale 0.6 (quick sample mid-ramp; steady state scale 0.85, render 897×414), profile 1, heap 3.29 MB
-- mobile 390×844 (forced touch + Android UA, dpr 2): 56.5 fps, frame mean 17.69 ms, p95 18.10 ms, max 18.60 ms, scale 0.6 (mid-ramp; steady state scale 0.85, render 414×897), profile 1, heap 2.59 MB
+- desktop 1440×900, diorama: 57.0 fps, frame mean 17.53 ms, p95 18.10 ms, max 19.80 ms, scale 1, profile 0, JS heap 1.86 MB
+- desktop 1920×1080, diorama: 56.7 fps, frame mean 17.63 ms, p95 18.20 ms, max 19.50 ms, scale 1, profile 0, heap 2.11 MB
+- desktop 1920×1080, Chemistry Lab preset: 56.4 fps, frame mean 17.71 ms, p95 18.40 ms, max 24.50 ms, scale 1, profile 0, heap 2.29 MB
+- mobile 844×390 (forced touch + Android UA, dpr 2): 56.8 fps, frame mean 17.59 ms, p95 18.20 ms, max 18.50 ms, scale 0.6 (quick sample mid-ramp; steady state scale 0.85, render 897×414), profile 1, heap 3.18 MB
+- mobile 390×844 (forced touch + Android UA, dpr 2): 56.7 fps, frame mean 17.62 ms, p95 18.30 ms, max 18.60 ms, scale 0.6 (mid-ramp; steady state scale 0.85, render 414×897), profile 1, heap 0.88 MB
 
 Notes:
 
@@ -42,7 +42,7 @@ Notes:
 - Frame times stay at vsync (~17.6 ms mean, ~18.2 ms p95) on desktop and mobile in this run.
 - Boot: WebGPU pipelines are compiled with createRenderPipelineAsync while the boot overlay stays up; on a cold shader cache the overlay holds ~3.4 s (bootMs ~3.4 s) and the first frames after ready are 15–18 ms — no post-ready freeze.
 - Adaptive render scale: estimates the display interval from the windowed minimum frame time (ignoring sub-2 ms rAF outliers, clamped to 4.0–16.7 ms and changed at most ±15% per second). A frame counts as slow when dt > 1.5x vsync (leaky counter, downscale by 0.1 at 20); upscale by 0.1 only after 180 stable frames (dt <= 1.15x vsync); 60-frame cooldown, no EMA reset. Mobile caps at scale 0.85 (max_dpr 1.25), low profile at 0.6, desktop at 1.0.
-- `sim.wasm` is ~217 KB (standalone test/benchmark artifact), `app.wasm` ~452 KB (served app, includes the simulation), `host.js` ~28 KB; the grid is 358,400 bytes.
+- `sim.wasm` is ~217 KB (standalone test/benchmark artifact), `app.wasm` ~456 KB (served app, includes the simulation), `host.js` ~28 KB; the grid is 358,400 bytes.
 
 ## Historical — JS shell (before the Blood app migration)
 

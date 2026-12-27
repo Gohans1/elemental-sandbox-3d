@@ -2,7 +2,7 @@
 
 **A first-person 3D falling-sand chemistry sandbox that runs in your browser.** Fly through an alchemist's glass tank with **WASD**, point at anything, and paint water, lava, acid, oil, mercury, gunpowder, TNT, thermite, sodium, hydrogen, oxygen and ~100 more materials — then watch them fall, flow, float, freeze, boil, dissolve, rust, curdle, caramelise and explode according to a real, balanced chemistry core.
 
-- **100% Blood app + simulation:** every piece of logic — simulation, chemistry, effects, scene/presets, material table, WGSL shaders, WebGPU command encoding, HUD state/DOM mutations, input, camera, game loop and audio synthesis — is written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly (`app.wasm`, which statically links the `sim` package; `sim.wasm` is the standalone simulation artifact for tests and benchmarks). JavaScript is reduced to a thin browser host shim (`web/host.js`, 596 lines) that only forwards WebGPU/DOM/WebAudio/rAF calls.
+- **100% Blood app + simulation:** every piece of logic — simulation, chemistry, effects, scene/presets, material table, WGSL shaders, WebGPU command encoding, HUD state/DOM mutations, input, camera, game loop and audio synthesis — is written in [Blood](https://github.com/anomalyco/blood) and compiled to WebAssembly (`app.wasm`, which statically links the `sim` package; `sim.wasm` is the standalone simulation artifact for tests and benchmarks). JavaScript is reduced to a thin browser host shim (`web/host.js`, 612 lines) that only forwards WebGPU/DOM/WebAudio/rAF calls.
 - **Rendering:** a custom **WebGPU** voxel ray-marcher with soft shadows, ambient occlusion, emissive glow, HDR bloom, ACES tone mapping, vignette and film grain.
 - **No bundler, no framework, no runtime dependencies, no network assets.**
 - **108 materials** with real reactions: no invented products, no "acid turns sand into smoke". The rules are specified in [docs/CHEMISTRY_ACCURATE.md](docs/CHEMISTRY_ACCURATE.md).
@@ -17,7 +17,7 @@ The classic 2D falling-sand toy (paint walls, mix sand, water, lava and reactive
 - **108 materials** (IDs 0–107) with distinct density, state and reactions — powders pile, liquids flow and swap by density, gases rise or sink, fire spreads, explosions chain, metals oxidise, acids neutralise bases, salts crystallise.
 - **A hand-built alchemist-lab diorama** (glass tank, flasks, books, candles, crystals, plants, rune circle) plus scene presets — including a **Chemistry Lab** preset with 16 glass trays, one reaction each — that stage reactions for you.
 - **Playable on PC and mobile:** keyboard + mouse with pointer lock on desktop; a virtual joystick, drag-to-look, tap-to-place and touch tool buttons on phones and tablets.
-- **Lightweight:** `app.wasm` (~452 KB, includes the simulation) + `host.js` (~28 KB); nothing is downloaded at runtime.
+- **Lightweight:** `app.wasm` (~456 KB, includes the simulation) + `host.js` (~28 KB); nothing is downloaded at runtime.
 
 ## Live demo / run locally
 
@@ -94,7 +94,7 @@ The single source of truth for IDs is [docs/ABI.md](docs/ABI.md) + [docs/CHEMIST
 │  Blood sim (sim.wasm)        │      │  Blood app (app.wasm)        │      │  Browser host (host.js)      │
 │  80×56×80 u8 grid, 108 mats  │      │  render, fx_gpu, ui, audio,  │      │  WebGPU executor, DOM bridge,│
 │  sim_step / sim_place /      │◄────►│  game, main, materials,      │◄────►│  WebAudio PCM, rAF, events,  │
-│  sim_raycast / scene_preset  │      │  shaders (WGSL strings)      │      │  wasm loader (596 lines JS)  │
+│  sim_raycast / scene_preset  │      │  shaders (WGSL strings)      │      │  wasm loader (612 lines JS)  │
 └──────────────────────────────┘      └──────────────────────────────┘      └──────────────────────────────┘
         zero host imports                  extern service Host                  thin shim only
 ```
@@ -142,7 +142,7 @@ Measured with `bun scripts/perf.mjs --quick` on the dev machine (Windows, NVIDIA
 
 - Simulation: `sim_step(1)` on the diorama averages **~0.9 ms** per tick; the shipped presets ~0.9–1.1 ms; a worst-case busy 107-material grid ~11.4 ms.
 - Rendering: 1440×900 desktop **~57 fps** (frame mean 17.6 ms), 1920×1080 **~57 fps** (17.6 ms), Chemistry Lab preset at 1080p **~57 fps**; mobile profile (844×390 and 390×844) **~56–57 fps**.
-- Memory: the grid is 358,400 bytes; `app.wasm` ~452 KB (includes the simulation), `sim.wasm` ~217 KB (standalone test/benchmark artifact), `host.js` ~28 KB.
+- Memory: the grid is 358,400 bytes; `app.wasm` ~456 KB (includes the simulation), `sim.wasm` ~217 KB (standalone test/benchmark artifact), `host.js` ~28 KB.
 
 Full numbers and methodology: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
@@ -162,7 +162,7 @@ elemental-sandbox-3d/
                        fx_gpu.blood, ui.blood, audio.blood, game.blood, main.blood, app.wasm
   web/
     index.html         static DOM: HUD, overlays, touch controls (223 lines)
-    host.js            thin browser host shim: WebGPU executor, DOM bridge, WebAudio PCM, rAF, events (596 lines)
+    host.js            thin browser host shim: WebGPU executor, DOM bridge, WebAudio PCM, rAF, events (612 lines)
     public/            app.wasm (served to the browser), sim.wasm (standalone sim for tests/benchmarks)
     src/ui/hud.css     presentation stylesheet (675 lines)
   scripts/             build-sim.mjs, build-app.mjs, serve.mjs, test.mjs, e2e.mjs, perf.mjs

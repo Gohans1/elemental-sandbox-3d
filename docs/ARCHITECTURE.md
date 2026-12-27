@@ -4,7 +4,7 @@ Elemental Sandbox 3D is **100% Blood** for all logic, with JavaScript reduced to
 
 1. **Simulation core** — Blood package `sim/` compiled to `sim.wasm` (WebAssembly, zero host imports): 108-material grid, accurate chemistry, effects particles, diorama and presets.
 2. **App** — Blood package `app/` compiled to `app.wasm` (imports only the host service in [HOST_ABI.md](HOST_ABI.md)): WebGPU renderer + WGSL strings, effects GPU upload, HUD state/DOM mutations, procedural audio synthesis, camera/game loop, input handling, boot/frame/event exports.
-3. **Browser host shim** — `web/host.js` (596 lines): implements the `env` imports (raw WebGPU calls, DOM mutations/events, WebAudio PCM output, rAF, wasm loading) and exposes `window.__elemental` for QA. No game logic lives in JS.
+3. **Browser host shim** — `web/host.js` (612 lines): implements the `env` imports (raw WebGPU calls, DOM mutations/events, WebAudio PCM output, rAF, wasm loading) and exposes `window.__elemental` for QA. No game logic lives in JS.
 
 No bundler, no runtime dependencies, no network assets. The browser loads `web/index.html` (static DOM, 223 lines), `web/src/ui/hud.css` (675 lines) and `web/host.js`.
 
@@ -175,7 +175,7 @@ elemental-sandbox-3d/
                        fx_gpu.blood, ui.blood, audio.blood, game.blood, main.blood, app.wasm
   web/
     index.html         static DOM: HUD, overlays, touch controls (223 lines)
-    host.js            thin browser host shim (596 lines)
+    host.js            thin browser host shim (612 lines)
     public/            app.wasm (served), sim.wasm (standalone sim for tests/benchmarks)
     src/ui/hud.css     presentation stylesheet (675 lines)
   scripts/             build-sim.mjs, build-app.mjs, serve.mjs, test.mjs, e2e.mjs, perf.mjs

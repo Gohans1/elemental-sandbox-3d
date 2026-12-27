@@ -54,15 +54,22 @@ cd sim && blood test --engine vm   # Blood unit tests (91 tests)
 
 ## Run log
 
-**Blood app (current)**
+**Blood app (final)**
 
-- `blood check` in `sim/` and `app/`: ok.
+- `blood check` in `sim/` and `app/`: ok; `blood lint src` in `sim/`: 0 findings.
 - `blood test --engine vm` in `sim/`: 91/91.
-- `bun tests/sim.test.mjs`: 146/146.
-- `bun scripts/test.mjs`: 146/146.
-- `bun tests/browser-smoke.mjs`: **39/39 pass** (report: `qa-output/browser-smoke.json`, `qa-output/browser-smoke.md`).
+- `bun tests/sim.test.mjs`: 146/146; `bun scripts/test.mjs`: 146/146.
+- `bun tests/browser-smoke.mjs`: **39/39 pass** (report: `qa-output/browser-smoke.json`, `qa-output/browser-smoke.md`; repeated runs pass).
 - `bun scripts/e2e.mjs` (attached Chrome 9333): 22/22 pass.
 - Presets verified in browser: Volcano, Geyser, Glacier, Reactor (explosion: fxExplosions 1, 204 particles), Chemistry Lab.
-- `bun scripts/perf.mjs --quick`: see [PERFORMANCE.md](PERFORMANCE.md).
+- `bun scripts/perf.mjs --quick`: see [PERFORMANCE.md](PERFORMANCE.md) (sim diorama ~0.9 ms/tick, busy 107-material ~11–12 ms; web 56–57 fps desktop 1440×900 / 1920×1080 / Chemistry Lab and mobile 844×390 / 390×844).
+- Boot: pipelines compile asynchronously behind the boot overlay (cold cache ~2.6–3.6 s, bootMs includes it); first frames after ready are 10–18 ms.
+- Adaptive render scale: desktop stays 1.0; mobile ramps 0.5→0.85 and stays (45 s probes, portrait and landscape), 56–57 fps.
+
+**Review and audit rounds**
+
+- Code review (2 independent reviewers, `code-review-and-quality` + `docs/REVIEW_RUBRIC.md`): round 1 found 4 blockers (swapchain view leak, boot overlay timing, HOST_ABI missing imports, docs claiming runtime sim.wasm load, Metal doc mismatch); all fixed. Round 2 found 1 blocker (Metal tooltip/doc vs inert sim) and 1 flaky smoke wait; fixed. Round 3: both reviewers 0 blockers.
+- Security audit (`security-and-hardening`): 0 blockers. Hardening applied: CSP + security headers in `scripts/serve.mjs`, single-quote escaping in hotbar HTML, JSON escaping in debug output, overflow guard, game hotkeys ignored while typing in the search box, `.gitignore` adds `*.pem` / `*.key`.
+- Performance audit (`performance-optimization`): round 1 found 2 blockers (adaptive scale oscillation / mobile ramp, first-frame pipeline compile stall); fixed with async pipeline compilation behind the boot overlay and a robust vsync-relative adaptive scale. Round 2 found 1 remaining blocker (short rAF samples poisoning the vsync estimate); fixed with outlier filtering, clamped vsync and a leaky slow-frame counter. Round 3: 0 blockers.
 
 **Historical (JS shell, before the Blood app migration)** — the old JS modules (`web/src/main.js`, `render/`, `game/`, `scene/`, `ui/*.js`) were deleted after the Blood app passed the checks above. The old `scripts/verify.mjs` (agent-browser) was removed; `bun run verify` now runs `tests/browser-smoke.mjs`.

@@ -1,5 +1,5 @@
 {
-  "startedAt": "2026-12-27T02:41:47.858Z",
+  "startedAt": "2026-12-27T03:00:05.395Z",
   "env": {
     "platform": "win32",
     "release": "10.0.26300",
@@ -7,7 +7,7 @@
     "cpu": "Intel(R) Core(TM) i5-14600KF",
     "cores": 20,
     "totalMemGB": 31.8,
-    "freeMemGB": 7.7
+    "freeMemGB": 11
   },
   "sim": {
     "wasm": {
@@ -56,9 +56,9 @@
     "maxMaterialIdAccepted": 107,
     "wasmMemoryBytes": 3145728,
     "processMemoryMB": {
-      "rss": 68.9,
-      "heapUsed": 8,
-      "external": 7.3
+      "rss": 65.9,
+      "heapUsed": 7.7,
+      "external": 7
     },
     "warmup": 3,
     "runs": 20,
@@ -74,14 +74,14 @@
         "tickAfter": 23,
         "stepMs": {
           "runs": 20,
-          "meanMs": 0.656,
-          "p50Ms": 0.485,
-          "p95Ms": 1.12,
-          "minMs": 0.472,
-          "maxMs": 1.12
+          "meanMs": 0.684,
+          "p50Ms": 0.566,
+          "p95Ms": 1.118,
+          "minMs": 0.502,
+          "maxMs": 1.118
         },
-        "copyGridMs": 0.198,
-        "packWordsMs": 0.488,
+        "copyGridMs": 0.214,
+        "packWordsMs": 0.377,
         "wasmMemoryBytes": 3145728
       },
       {
@@ -95,14 +95,14 @@
         "tickAfter": 23,
         "stepMs": {
           "runs": 20,
-          "meanMs": 0.913,
-          "p50Ms": 0.891,
-          "p95Ms": 1.218,
-          "minMs": 0.745,
-          "maxMs": 1.218
+          "meanMs": 0.881,
+          "p50Ms": 0.867,
+          "p95Ms": 1.007,
+          "minMs": 0.604,
+          "maxMs": 1.007
         },
-        "copyGridMs": 0.23,
-        "packWordsMs": 0.334,
+        "copyGridMs": 0.137,
+        "packWordsMs": 0.326,
         "wasmMemoryBytes": 3145728
       },
       {
@@ -116,14 +116,14 @@
         "tickAfter": 23,
         "stepMs": {
           "runs": 20,
-          "meanMs": 1.185,
-          "p50Ms": 1.01,
-          "p95Ms": 2.46,
-          "minMs": 0.918,
-          "maxMs": 2.46
+          "meanMs": 0.962,
+          "p50Ms": 0.965,
+          "p95Ms": 1.227,
+          "minMs": 0.709,
+          "maxMs": 1.227
         },
-        "copyGridMs": 0.142,
-        "packWordsMs": 0.446,
+        "copyGridMs": 0.139,
+        "packWordsMs": 0.377,
         "wasmMemoryBytes": 3145728
       },
       {
@@ -137,14 +137,14 @@
         "tickAfter": 23,
         "stepMs": {
           "runs": 20,
-          "meanMs": 0.953,
-          "p50Ms": 0.95,
-          "p95Ms": 1.049,
-          "minMs": 0.931,
-          "maxMs": 1.049
+          "meanMs": 0.933,
+          "p50Ms": 0.929,
+          "p95Ms": 0.981,
+          "minMs": 0.916,
+          "maxMs": 0.981
         },
-        "copyGridMs": 0.142,
-        "packWordsMs": 0.173,
+        "copyGridMs": 0.141,
+        "packWordsMs": 0.171,
         "wasmMemoryBytes": 3145728
       },
       {
@@ -158,14 +158,14 @@
         "tickAfter": 23,
         "stepMs": {
           "runs": 20,
-          "meanMs": 1.134,
-          "p50Ms": 1.085,
-          "p95Ms": 1.529,
-          "minMs": 0.83,
-          "maxMs": 1.529
+          "meanMs": 1.088,
+          "p50Ms": 1.067,
+          "p95Ms": 1.188,
+          "minMs": 1.025,
+          "maxMs": 1.188
         },
-        "copyGridMs": 0.139,
-        "packWordsMs": 0.176,
+        "copyGridMs": 0.137,
+        "packWordsMs": 0.175,
         "wasmMemoryBytes": 3145728
       },
       {
@@ -179,14 +179,14 @@
         "tickAfter": 23,
         "stepMs": {
           "runs": 20,
-          "meanMs": 1.011,
-          "p50Ms": 0.925,
-          "p95Ms": 1.29,
-          "minMs": 0.9,
-          "maxMs": 1.29
+          "meanMs": 0.923,
+          "p50Ms": 0.905,
+          "p95Ms": 1.332,
+          "minMs": 0.725,
+          "maxMs": 1.332
         },
-        "copyGridMs": 0.195,
-        "packWordsMs": 0.117,
+        "copyGridMs": 0.194,
+        "packWordsMs": 0.137,
         "wasmMemoryBytes": 3145728
       },
       {
@@ -200,14 +200,14 @@
         "tickAfter": 23,
         "stepMs": {
           "runs": 20,
-          "meanMs": 0.934,
-          "p50Ms": 0.935,
-          "p95Ms": 1.34,
-          "minMs": 0.67,
-          "maxMs": 1.34
+          "meanMs": 0.952,
+          "p50Ms": 0.943,
+          "p95Ms": 1.059,
+          "minMs": 0.823,
+          "maxMs": 1.059
         },
-        "copyGridMs": 0.137,
-        "packWordsMs": 0.085,
+        "copyGridMs": 0.138,
+        "packWordsMs": 0.094,
         "wasmMemoryBytes": 3145728
       },
       {
@@ -221,14 +221,14 @@
         "tickAfter": 23,
         "stepMs": {
           "runs": 20,
-          "meanMs": 12.201,
-          "p50Ms": 12.039,
-          "p95Ms": 14.872,
-          "minMs": 10.194,
-          "maxMs": 14.872
+          "meanMs": 11.465,
+          "p50Ms": 11.328,
+          "p95Ms": 14.037,
+          "minMs": 9.991,
+          "maxMs": 14.037
         },
-        "copyGridMs": 0.137,
-        "packWordsMs": 0.085,
+        "copyGridMs": 0.136,
+        "packWordsMs": 0.093,
         "wasmMemoryBytes": 3145728
       }
     ]
@@ -242,7 +242,7 @@
         "debugPort": 9340,
         "uncapped": false
       },
-      "url": "http://127.0.0.1:4431/",
+      "url": "http://127.0.0.1:4488/",
       "info": {
         "gpu": "nvidia ampere",
         "profile": 1,
@@ -256,10 +256,10 @@
       },
       "consoleErrors": [],
       "heapCdp": {
-        "usedSize": 1335008,
-        "totalSize": 4194304,
-        "embedderHeapUsedSize": 4204584,
-        "backingStorageSize": 1400262
+        "usedSize": 911400,
+        "totalSize": 2097152,
+        "embedderHeapUsedSize": 3019528,
+        "backingStorageSize": 29804
       },
       "metrics": [
         {
@@ -272,15 +272,15 @@
         },
         {
           "name": "Nodes",
-          "value": 1503
+          "value": 1413
         },
         {
           "name": "JSHeapUsedSize",
-          "value": 1335008
+          "value": 911400
         },
         {
           "name": "JSHeapTotalSize",
-          "value": 4194304
+          "value": 2097152
         }
       ],
       "scenarios": [
@@ -289,35 +289,35 @@
           "label": "Desktop profile, 1440x900, default diorama",
           "boot": {
             "bootMs": null,
-            "navToReadyMs": 6205,
+            "navToReadyMs": 3702,
             "firstFrames": {
               "intervals": [
-                26.7,
-                88.6,
+                79.2,
+                89.6,
+                17.8,
+                18.1,
+                17.2,
                 17.9,
-                17.6,
                 18.5,
-                18,
+                17.4,
+                17.1,
                 17.7,
-                17.6,
-                18,
-                18,
-                17.9,
-                17.4
+                17.8,
+                18.1
               ],
-              "maxMs": 88.6,
-              "totalMs": 293.9
+              "maxMs": 89.6,
+              "totalMs": 346.4
             }
           },
-          "frames": 170,
-          "durationMs": 3006.6,
-          "fps": 56.5,
+          "frames": 172,
+          "durationMs": 3016.8,
+          "fps": 57,
           "frameMs": {
-            "mean": 17.66,
-            "p50": 17.7,
-            "p95": 18.2,
-            "p99": 19,
-            "max": 19
+            "mean": 17.53,
+            "p50": 17.6,
+            "p95": 18.1,
+            "p99": 18.5,
+            "max": 19.8
           },
           "long25": 0,
           "long50": 0,
@@ -328,16 +328,16 @@
             "profile": 0,
             "renderScale": 1,
             "fxParticles": 42,
-            "tick": 335,
-            "bootMs": 4954
+            "tick": 336,
+            "bootMs": 2711
           },
           "appFps": 56,
-          "appFrameMs": 2.4,
+          "appFrameMs": 2.1,
           "heap": {
-            "usedMB": 1.88,
+            "usedMB": 1.86,
             "totalMB": 3.8
           },
-          "tick": 335,
+          "tick": 336,
           "viewport": {
             "innerW": 1440,
             "innerH": 900,
@@ -352,31 +352,31 @@
           "id": "desktop-1920x1080",
           "label": "Desktop profile, 1920x1080, default diorama",
           "frames": 171,
-          "durationMs": 3016.3,
+          "durationMs": 3016.7,
           "fps": 56.7,
           "frameMs": {
             "mean": 17.63,
-            "p50": 17.7,
-            "p95": 18.4,
-            "p99": 19.2,
+            "p50": 17.6,
+            "p95": 18.2,
+            "p99": 18.4,
             "max": 19.5
           },
           "long25": 0,
           "long50": 0,
           "stats": {
-            "width": 1728,
-            "height": 972,
+            "width": 1920,
+            "height": 1080,
             "gpu": "nvidia ampere",
             "profile": 0,
-            "renderScale": 0.9,
+            "renderScale": 1,
             "fxParticles": 41,
             "tick": 638,
-            "bootMs": 4954
+            "bootMs": 2711
           },
-          "appFps": 56,
-          "appFrameMs": 2.2,
+          "appFps": 57,
+          "appFrameMs": 2.1,
           "heap": {
-            "usedMB": 2.13,
+            "usedMB": 2.11,
             "totalMB": 4.06
           },
           "tick": 638,
@@ -384,41 +384,41 @@
             "innerW": 1920,
             "innerH": 1080,
             "dpr": 1,
-            "canvasW": 1728,
-            "canvasH": 972
+            "canvasW": 1920,
+            "canvasH": 1080
           },
           "profile": 0,
-          "renderScale": 0.9
+          "renderScale": 1
         },
         {
           "id": "desktop-1920x1080-chemistry",
           "label": "Desktop profile, 1920x1080, Chemistry Lab preset",
           "frames": 170,
-          "durationMs": 3012.5,
+          "durationMs": 3012.4,
           "fps": 56.4,
           "frameMs": {
-            "mean": 17.7,
+            "mean": 17.71,
             "p50": 17.7,
-            "p95": 18.3,
-            "p99": 18.6,
-            "max": 18.6
+            "p95": 18.4,
+            "p99": 21.6,
+            "max": 24.5
           },
           "long25": 0,
           "long50": 0,
           "stats": {
-            "width": 1728,
-            "height": 972,
+            "width": 1920,
+            "height": 1080,
             "gpu": "nvidia ampere",
             "profile": 0,
-            "renderScale": 0.9,
-            "fxParticles": 54,
+            "renderScale": 1,
+            "fxParticles": 57,
             "tick": 288,
-            "bootMs": 4954
+            "bootMs": 2711
           },
           "appFps": 56,
-          "appFrameMs": 3.6,
+          "appFrameMs": 2.4,
           "heap": {
-            "usedMB": 2.31,
+            "usedMB": 2.29,
             "totalMB": 4.31
           },
           "tick": 288,
@@ -426,46 +426,46 @@
             "innerW": 1920,
             "innerH": 1080,
             "dpr": 1,
-            "canvasW": 1728,
-            "canvasH": 972
+            "canvasW": 1920,
+            "canvasH": 1080
           },
           "profile": 0,
-          "renderScale": 0.9
+          "renderScale": 1
         },
         {
           "id": "mobile-844x390",
           "label": "Mobile profile (forced), 844x390 landscape, dpr 2",
           "boot": {
             "bootMs": null,
-            "navToReadyMs": 480,
+            "navToReadyMs": 400,
             "firstFrames": {
               "intervals": [
-                12.7,
-                18,
-                17.4,
-                18,
-                17.4,
-                18,
-                17.8,
-                17.5,
-                17.3,
+                8.5,
                 17.1,
-                17.6,
-                18
+                17.5,
+                18,
+                17.3,
+                17.3,
+                17.3,
+                17.7,
+                23,
+                17.1,
+                17.5,
+                17.5
               ],
-              "maxMs": 18,
-              "totalMs": 206.8
+              "maxMs": 23,
+              "totalMs": 205.8
             }
           },
-          "frames": 169,
-          "durationMs": 3005.1,
-          "fps": 56.2,
+          "frames": 171,
+          "durationMs": 3010.5,
+          "fps": 56.8,
           "frameMs": {
-            "mean": 17.76,
-            "p50": 17.7,
-            "p95": 18.4,
-            "p99": 21.6,
-            "max": 22
+            "mean": 17.59,
+            "p50": 17.6,
+            "p95": 18.2,
+            "p99": 18.5,
+            "max": 18.5
           },
           "long25": 0,
           "long50": 0,
@@ -476,16 +476,16 @@
             "profile": 1,
             "renderScale": 0.6,
             "fxParticles": 17,
-            "tick": 336,
-            "bootMs": 39
+            "tick": 341,
+            "bootMs": 26
           },
           "appFps": 56,
-          "appFrameMs": 3.5,
+          "appFrameMs": 2.1,
           "heap": {
-            "usedMB": 3.29,
+            "usedMB": 3.18,
             "totalMB": 5.5
           },
-          "tick": 336,
+          "tick": 341,
           "viewport": {
             "innerW": 844,
             "innerH": 390,
@@ -501,34 +501,34 @@
           "label": "Mobile profile (forced), 390x844 portrait, dpr 2",
           "boot": {
             "bootMs": null,
-            "navToReadyMs": 353,
+            "navToReadyMs": 338,
             "firstFrames": {
               "intervals": [
-                3.6,
-                18.3,
-                17.6,
-                35.8,
-                17.2,
-                18.1,
-                17.5,
-                17.6,
+                8.4,
+                17.1,
+                17.1,
                 17.4,
                 17.6,
+                17.5,
+                17.7,
                 18,
-                18.6
+                18.1,
+                18.1,
+                17.5,
+                18.1
               ],
-              "maxMs": 35.8,
-              "totalMs": 217.3
+              "maxMs": 18.1,
+              "totalMs": 202.6
             }
           },
-          "frames": 170,
-          "durationMs": 3009.4,
-          "fps": 56.5,
+          "frames": 171,
+          "durationMs": 3016.5,
+          "fps": 56.7,
           "frameMs": {
-            "mean": 17.69,
+            "mean": 17.62,
             "p50": 17.7,
-            "p95": 18.1,
-            "p99": 18.5,
+            "p95": 18.3,
+            "p99": 18.6,
             "max": 18.6
           },
           "long25": 0,
@@ -540,16 +540,16 @@
             "profile": 1,
             "renderScale": 0.6,
             "fxParticles": 17,
-            "tick": 334,
-            "bootMs": 43
+            "tick": 340,
+            "bootMs": 26
           },
           "appFps": 56,
-          "appFrameMs": 2,
+          "appFrameMs": 2.2,
           "heap": {
-            "usedMB": 2.59,
-            "totalMB": 5.34
+            "usedMB": 0.88,
+            "totalMB": 2.03
           },
-          "tick": 334,
+          "tick": 340,
           "viewport": {
             "innerW": 390,
             "innerH": 844,
@@ -564,5 +564,5 @@
     },
     "uncapped": null
   },
-  "finishedAt": "2026-12-27T02:42:24.767Z"
+  "finishedAt": "2026-12-27T03:00:39.432Z"
 }
