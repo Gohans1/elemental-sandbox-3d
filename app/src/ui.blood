@@ -538,11 +538,6 @@ pub fn ui_tick(mut u: Ui, dt: f32) needs { Host } {
     }
 }
 
-pub fn ui_on_timeout(mut u: Ui) needs { Host } {
-    Host.dom_set_class(u.hud_toast, "is-visible", 0u32)
-    u.toast_active = false
-}
-
 pub fn ui_set_audio(mut u: Ui, on: bool) needs { Host } {
     u.audio_on = if on { 1i32 } else { 0i32 }
     let on_u: u32 = if on { 1u32 } else { 0u32 }

@@ -191,9 +191,10 @@ async function main() {
     await cdp.send('Page.navigate', { url });
     const st = await waitReady();
     if (st?.ready) {
-      for (let i = 0; i < 40; i++) {
+      for (let i = 0; i < 80; i++) {
         const d = await dbg();
-        if (d.tick > 0 && d.fps > 0) break;
+        const bootGone = await evaluate('(() => { const b = document.getElementById("boot-screen"); return !!b && b.classList.contains("is-hidden") && (b.hidden || getComputedStyle(b).display === "none"); })()');
+        if (d.tick > 0 && d.fps > 0 && bootGone) break;
         await sleep(150);
       }
     }

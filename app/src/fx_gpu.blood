@@ -117,8 +117,9 @@ pub fn fxgpu_init(mut f: FxGpu, format: u32, mobile: bool) -> bool needs { Host 
     f.src_view = 0
     f.bind_group = 0
     fxgpu_rebuild_bg(mut f)
-    f.ready = true
-    return true
+    let ok = f.bgl != 0 && f.layout != 0 && f.post_pipeline != 0 && f.alpha_pipeline != 0 && f.add_pipeline != 0 && f.frame_buf != 0 && f.particle_buf != 0 && f.sampler != 0 && f.fallback_tex != 0 && f.fallback_view != 0 && f.bind_group != 0
+    f.ready = ok
+    return ok
 }
 
 pub fn fxgpu_resize(mut f: FxGpu, w: u32, h: u32, dpr: f32) {

@@ -4,9 +4,9 @@ Elemental Sandbox 3D is **100% Blood** for all logic, with JavaScript reduced to
 
 1. **Simulation core** — Blood package `sim/` compiled to `sim.wasm` (WebAssembly, zero host imports): 108-material grid, accurate chemistry, effects particles, diorama and presets.
 2. **App** — Blood package `app/` compiled to `app.wasm` (imports only the host service in [HOST_ABI.md](HOST_ABI.md)): WebGPU renderer + WGSL strings, effects GPU upload, HUD state/DOM mutations, procedural audio synthesis, camera/game loop, input handling, boot/frame/event exports.
-3. **Browser host shim** — `web/host.js` (590 lines): implements the `env` imports (raw WebGPU calls, DOM mutations/events, WebAudio PCM output, rAF, wasm loading) and exposes `window.__elemental` for QA. No game logic lives in JS.
+3. **Browser host shim** — `web/host.js` (596 lines): implements the `env` imports (raw WebGPU calls, DOM mutations/events, WebAudio PCM output, rAF, wasm loading) and exposes `window.__elemental` for QA. No game logic lives in JS.
 
-No bundler, no runtime dependencies, no network assets. The browser loads `web/index.html` (static DOM, 223 lines), `web/src/ui/hud.css` (672 lines) and `web/host.js`.
+No bundler, no runtime dependencies, no network assets. The browser loads `web/index.html` (static DOM, 223 lines), `web/src/ui/hud.css` (675 lines) and `web/host.js`.
 
 ## Data flow
 
@@ -22,7 +22,7 @@ flowchart LR
     EV["event listeners -> app_event(handle, kind, a..f)"]
     GPU["WebGPU executor<br/>buffers, textures, pipelines, passes"]
     DOM["DOM bridge<br/>setText / setClass / setStyle / measure"]
-    AUD["WebAudio PCM ring"]
+    AUD["WebAudio PCM"]
     RAF["requestAnimationFrame -> app_frame(handle, now_ms)"]
   end
 
@@ -77,7 +77,7 @@ requestAnimationFrame(now)
       render_frame(): raymarch -> bloom -> composite -> post -> particles -> canvas
       ui_tick(): toast timer
       sync_hud() every 0.2 s: HUD stats, hover, selection, brush, pause
-      audio_frame(): synthesize PCM into the host ring
+      audio_frame(): synthesize PCM into the per-frame buffer and submit it
       return 1 when ready
 ```
 
@@ -135,7 +135,7 @@ Module map (interfaces in [APP_MODULES.md](APP_MODULES.md), host imports in [HOS
 - `render.blood` — WebGPU device setup, pipelines, bind groups, grid storage buffer upload, per-frame render passes, resize/adaptive render scale, profiles (desktop/mobile/low).
 - `fx_gpu.blood` — particle storage buffer upload, explosion flash/trauma, particle passes.
 - `ui.blood` — builds the 108-slot hotbar, category chips and reactions legend; mutates the static preset/help/boot/error overlays, toast and HUD stats/hover/selection/brush/pause/audio state.
-- `audio.blood` — procedural WebAudio synthesis (pour, fire, explosion, UI clicks) into a PCM ring buffer.
+- `audio.blood` — procedural WebAudio synthesis (pour, fire, explosion, UI clicks) into a per-frame PCM buffer.
 - `game.blood` — free-fly camera, pointer-lock mouse look, touch stick/look/tap, brush strokes, hotkeys, presets, pause/reset, intro camera, selection raycast.
 - `main.blood` — `app_boot`, `app_frame`, `app_event`, `app_photo_result`, `app_debug_json`, event binding, frame loop, HUD throttling, photo capture.
 
@@ -175,9 +175,9 @@ elemental-sandbox-3d/
                        fx_gpu.blood, ui.blood, audio.blood, game.blood, main.blood, app.wasm
   web/
     index.html         static DOM: HUD, overlays, touch controls (223 lines)
-    host.js            thin browser host shim (590 lines)
+    host.js            thin browser host shim (596 lines)
     public/            app.wasm (served), sim.wasm (standalone sim for tests/benchmarks)
-    src/ui/hud.css     presentation stylesheet (672 lines)
+    src/ui/hud.css     presentation stylesheet (675 lines)
   scripts/             build-sim.mjs, build-app.mjs, serve.mjs, test.mjs, e2e.mjs, perf.mjs
   tests/               sim.test.mjs, browser-smoke.mjs
   docs/                ABI.md, HOST_ABI.md, APP_MODULES.md, CHEMISTRY_ACCURATE.md, CHEMISTRY.md, CONTRACTS.md,

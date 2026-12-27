@@ -322,8 +322,6 @@ fn app_event_state(mut app: App, kind: u32, a: f64, b: f64, c: f64, d: f64, e: f
         app.has_last_now = false
     } else if kind == EV_BLUR {
         game_release_inputs(mut app.game)
-    } else if kind == EV_TIMEOUT {
-        ui_on_timeout(mut app.ui)
     } else if kind == EV_TIMEOUT_BOOT {
         ui_on_timeout_boot(mut app.ui)
     } else if kind == EV_TIMEOUT_PHOTO {

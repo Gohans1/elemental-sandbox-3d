@@ -61,7 +61,6 @@ pub const EV_RESIZE: u32 = 13;
 pub const EV_LOCK_CHANGE: u32 = 14;
 pub const EV_VISIBILITY: u32 = 15;
 pub const EV_BLUR: u32 = 16;
-pub const EV_TIMEOUT: u32 = 17;
 pub const EV_PHOTO: u32 = 18;
 pub const EV_ERROR: u32 = 19;
 pub const EV_STICK_DOWN: u32 = 20;
