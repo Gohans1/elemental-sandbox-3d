@@ -8,7 +8,7 @@
 
 - **[Blood](https://github.com/anomalyco/blood)** (0.0.22) — the systems language that compiles the simulation core (`sim.wasm`, zero imports) and the entire app (`app.wasm`: renderer, effects, HUD, audio, game loop, input) to WebAssembly.
 - **WebGPU** and **WGSL** — the browser GPU API and shading language used for the voxel ray-marcher and HDR post-processing. No WebGL fallback.
-- **Web Audio API** — procedural sound effects synthesized in Blood (`app/src/audio.blood`) and output through a PCM ring in `web/host.js`; no audio files.
+- **Web Audio API** — procedural sound effects synthesized in Blood (`app/src/audio.blood`) and output through per-frame PCM buffers in `web/host.js`; no audio files.
 - **Bun** — used for the build/test scripts (`scripts/`, `tests/`); the game itself runs in any modern browser and has no runtime dependencies.
 - **Chrome DevTools Protocol** — the browser smoke test (`tests/browser-smoke.mjs`) and benchmarks (`scripts/perf.mjs`) launch their own headed Chrome/Edge and drive it over raw CDP; no Playwright, Puppeteer or agent-browser daemon.
 

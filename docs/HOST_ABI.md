@@ -46,7 +46,6 @@ app_debug_json(handle: u64, out_ptr: u32, cap: u32) -> u32
 14 EV_LOCK_CHANGE    a=locked(0/1)
 15 EV_VISIBILITY     a=hidden(0/1)
 16 EV_BLUR           (no payload)
-17 EV_TIMEOUT        a=0 (toast hide)
 18 EV_PHOTO          a=ok(0/1)
 19 EV_ERROR          a=0
 20 EV_STICK_DOWN     a=clientX b=clientY c=button d=buttons e=pointerType f=pointerId
