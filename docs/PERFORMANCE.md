@@ -29,17 +29,19 @@ Simulation (`sim_step(1)`, quick run: 3 warmup, 20 runs):
 
 Web (vsync-capped, quick run: 3 s samples):
 
-- desktop 1440×900, diorama: 56.8 fps, frame mean 17.58 ms, p95 18.10 ms, max 18.60 ms, scale 1, profile 0, JS heap 1.97 MB
-- desktop 1920×1080, diorama: 56.9 fps, frame mean 17.55 ms, p95 18.20 ms, max 18.70 ms, scale 1, profile 0, heap 1.62 MB
-- desktop 1920×1080, Chemistry Lab preset: 56.8 fps, frame mean 17.58 ms, p95 18.10 ms, max 18.60 ms, scale 1, profile 0, heap 1.11 MB
-- mobile 844×390 (forced touch + Android UA, dpr 2): 56.3 fps, frame mean 17.74 ms, p95 18.20 ms, max 33.30 ms, scale 0.8, profile 1, heap 1.91 MB
-- mobile 390×844 (forced touch + Android UA, dpr 2): 56.7 fps, frame mean 17.61 ms, p95 18.20 ms, max 18.60 ms, render 366×791, scale 0.7, profile 1, heap 1.90 MB
+- desktop 1440×900, diorama: 56.5 fps, frame mean 17.66 ms, p95 18.20 ms, max 19.00 ms, scale 1, profile 0, JS heap 1.88 MB
+- desktop 1920×1080, diorama: 56.7 fps, frame mean 17.63 ms, p95 18.40 ms, max 19.50 ms, scale 0.9 (quick sample right after resize; steady state 1.0), profile 0, heap 2.13 MB
+- desktop 1920×1080, Chemistry Lab preset: 56.4 fps, frame mean 17.70 ms, p95 18.30 ms, max 18.60 ms, scale 0.9, profile 0, heap 2.31 MB
+- mobile 844×390 (forced touch + Android UA, dpr 2): 56.2 fps, frame mean 17.76 ms, p95 18.40 ms, max 22.00 ms, scale 0.6 (quick sample mid-ramp; steady state 0.85), profile 1, heap 3.29 MB
+- mobile 390×844 (forced touch + Android UA, dpr 2): 56.5 fps, frame mean 17.69 ms, p95 18.10 ms, max 18.60 ms, scale 0.6 (mid-ramp; steady state 0.8–0.85, render ~414×897), profile 1, heap 2.59 MB
 
 Notes:
 
 - The Blood app's JS heap is ~1–3.5 MB because all state lives in WASM linear memory; `host.js` only holds handle tables and the wasm loader.
 - The busy 107-material grid is a worst-case stress test (uniform random mix of every material, 92% filled); shipped scenes stay under ~1.2 ms per tick.
-- Frame times stay at vsync (~17.6 ms mean, ~18.2 ms p95) on desktop and mobile in this run; earlier runs with a cold shader cache showed 48–52 fps at 1080p until the adaptive scale settled.
+- Frame times stay at vsync (~17.6 ms mean, ~18.2 ms p95) on desktop and mobile in this run.
+- Boot: WebGPU pipelines are compiled with createRenderPipelineAsync while the boot overlay stays up; on a cold shader cache the overlay holds ~3.4 s (bootMs ~3.4 s) and the first frames after ready are 15–18 ms — no post-ready freeze.
+- Adaptive render scale: compares the frame-time EMA against the measured display interval (windowed minimum frame time, ~16.7 ms at 60 Hz, ~7 ms at 144 Hz). It downscales by 0.1 after 30 slow frames (>1.35x vsync) and upscales by 0.1 only after 180 stable frames (<=1.12x vsync), with a 60-frame cooldown and no EMA reset. Mobile caps at scale 0.85 (max_dpr 1.25), low profile at 0.6, desktop at 1.0.
 - `sim.wasm` is ~217 KB (standalone test/benchmark artifact), `app.wasm` ~452 KB (served app, includes the simulation), `host.js` ~28 KB; the grid is 358,400 bytes.
 
 ## Historical — JS shell (before the Blood app migration)

@@ -87,6 +87,12 @@ pub fn render_new() -> Render {
         last_frame: 0.0,
         has_last_frame: false,
         scale_cooldown: 0,
+        max_scale: 1.0,
+        vsync: 16.7,
+        win_min: 0.0,
+        win_t: 0.0,
+        slow_frames: 0,
+        stable_frames: 0,
         fps: 0.0,
         grid_words: Vec.filled<u32>(4u64, 0),
         grid_dirty: false,
@@ -202,6 +208,7 @@ pub fn render_init(mut r: Render, format: u32, info: str, coarse: u32, touch_poi
         r.max_dpr = 1.0
         r.render_scale = 0.5
         r.min_scale = 0.4
+        r.max_scale = 0.6
         r.quality = 0.0
         r.shadow_taps = 1.0
         r.bloom_passes = 1
@@ -210,6 +217,7 @@ pub fn render_init(mut r: Render, format: u32, info: str, coarse: u32, touch_poi
         r.max_dpr = 1.25
         r.render_scale = 0.5
         r.min_scale = 0.35
+        r.max_scale = 0.85
         r.quality = 0.0
         r.shadow_taps = 1.0
         r.bloom_passes = 1
@@ -218,6 +226,7 @@ pub fn render_init(mut r: Render, format: u32, info: str, coarse: u32, touch_poi
         r.max_dpr = 2.0
         r.render_scale = 1.0
         r.min_scale = 0.55
+        r.max_scale = 1.0
         r.quality = 1.0
         r.shadow_taps = 2.0
         r.bloom_passes = 1
@@ -357,16 +366,36 @@ pub fn render_frame(mut r: Render, mut fx: FxGpu, sim_h: u64, cam: CameraView, s
         let dt = std.f32.min((now_ms - r.last_frame).to_f32(), 250.0)
         r.ema = r.ema * 0.9 + dt * 0.1
         r.frame += 1
+        if dt > 0.0 {
+            if r.win_min <= 0.0 || dt < r.win_min { r.win_min = dt }
+            r.win_t += dt
+            if r.win_t >= 1000.0 {
+                r.vsync = r.vsync * 0.7 + r.win_min * 0.3
+                r.win_min = 0.0
+                r.win_t = 0.0
+            }
+        }
+        if r.ema > r.vsync * 1.35 {
+            r.slow_frames += 1u32
+            r.stable_frames = 0u32
+        } else if r.ema <= r.vsync * 1.12 {
+            r.stable_frames += 1u32
+            r.slow_frames = 0u32
+        } else {
+            r.slow_frames = 0u32
+            r.stable_frames = 0u32
+        }
         if r.frame > 90 && r.adaptive && r.scale_cooldown <= 0 {
-            if r.ema > 21.0 && r.render_scale > r.min_scale {
+            if r.slow_frames >= 30u32 && r.render_scale > r.min_scale {
                 r.render_scale = std.f32.max(r.min_scale, r.render_scale - 0.1)
-                r.scale_cooldown = 45
-                r.ema = 16.7
+                r.scale_cooldown = 60
+                r.slow_frames = 0u32
+                r.stable_frames = 0u32
                 apply_size(mut r)
-            } else if r.ema < 19.5 && r.render_scale < 1.0 {
-                r.render_scale = std.f32.min(1.0, r.render_scale + 0.05)
-                r.scale_cooldown = 45
-                r.ema = 16.7
+            } else if r.stable_frames >= 180u32 && r.render_scale < r.max_scale {
+                r.render_scale = std.f32.min(r.max_scale, r.render_scale + 0.1)
+                r.scale_cooldown = 60
+                r.stable_frames = 0u32
                 apply_size(mut r)
             }
         }

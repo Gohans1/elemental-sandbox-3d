@@ -33,6 +33,7 @@ fn app_new(seed: u32, gpu_status: u32) -> App {
         fps_frames: 0u32,
         time: 0.0,
         frame_count: 0u64,
+        boot_waiting: false,
         boot_hiding: false,
         photo_pending: false,
         error_msg: "",
@@ -124,14 +125,8 @@ fn app_boot_state(mut a: App) needs { Host } {
     ui_set_preset_active(mut a.ui, 0u32)
     ui_set_boot(mut a.ui, "Lighting the braziers…", 94.0, 3)
 
-    // First frame behind the boot screen so the canvas is never blank.
-    game_update(mut a.game, mut a.ui, mut a.audio, 0.0)
-    fxgpu_update(mut a.fx, a.sim, 0.0, 0.0, a.game.view, a.render.render_w, a.render.render_h)
-    render_frame(mut a.render, mut a.fx, a.sim, a.game.view, a.game.sel, 0.0, 0.0)
-
-    a.ready = true
-    a.boot_ms = Host.host_now_ms() - a.started_at
-    sync_hud(mut a)
+    // Pipelines compile asynchronously; app_frame_state finishes boot once they are ready.
+    a.boot_waiting = true
     Host.dom_raf()
 }
 
@@ -180,8 +175,32 @@ pub fn frame(handle: u64, now_ms: f64) -> u32 needs { Host } {
 }
 
 fn app_frame_state(mut a: App, now_ms: f64) -> u32 needs { Host } {
-    if !a.ready { return 0u32 }
     Host.dom_raf()
+    if !a.ready {
+        if a.boot_waiting {
+            let pr = Host.wgpu_pipelines_ready()
+            if pr == 2u32 {
+                let eb: [u8; 256] = [0u8; 256]
+                let en = Host.wgpu_take_error(eb)
+                let emsg = if en > 0u32 { std.text.from_utf8_slice(eb[0..en.to_u64()]) ?? "" } else { "" }
+                ui_show_error(mut a.ui, "WebGPU unavailable", "This sandbox needs WebGPU", "The WebGPU pipelines could not be compiled.", emsg)
+                a.boot_waiting = false
+                return 0u32
+            }
+            if pr == 1u32 {
+                a.boot_waiting = false
+                a.last_now = now_ms
+                a.has_last_now = true
+                game_update(mut a.game, mut a.ui, mut a.audio, 0.0)
+                fxgpu_update(mut a.fx, a.sim, 0.0, 0.0, a.game.view, a.render.render_w, a.render.render_h)
+                render_frame(mut a.render, mut a.fx, a.sim, a.game.view, a.game.sel, 0.0, now_ms)
+                a.ready = true
+                a.boot_ms = Host.host_now_ms() - a.started_at
+                sync_hud(mut a)
+            }
+        }
+        return 0u32
+    }
     if !a.boot_hiding && a.frame_count >= 3u64 && Host.wgpu_on_submitted() != 0u32 {
         a.boot_hiding = true
         ui_hide_boot(mut a.ui)

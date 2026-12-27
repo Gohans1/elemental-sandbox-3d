@@ -28,6 +28,7 @@ extern service Host {
     fn wgpu_end_pass() = "wgpu_end_pass"
     fn wgpu_submit() = "wgpu_submit"
     fn wgpu_on_submitted() -> u32 = "wgpu_on_submitted"
+    fn wgpu_pipelines_ready() -> u32 = "wgpu_pipelines_ready"
     fn wgpu_take_error(out: [u8]) -> u32 = "wgpu_take_error"
     fn wgpu_lost() -> u32 = "wgpu_lost"
     fn wgpu_lost_msg(out: [u8]) -> u32 = "wgpu_lost_msg"

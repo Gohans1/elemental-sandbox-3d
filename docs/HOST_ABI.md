@@ -95,6 +95,7 @@ wgpu_draw(vertex_count, instance_count)
 wgpu_end_pass()
 wgpu_submit()                        // finish encoder + queue.submit + onSubmittedWorkDone flag
 wgpu_on_submitted() -> u32           // 1 if the last submit completed
+wgpu_pipelines_ready() -> u32        // 0 pipelines still compiling, 1 all ready, 2 a pipeline failed
 wgpu_take_error(out: [u8]) -> u32    // last validation/uncaptured error message (0 if none), clears it
 wgpu_lost() -> u32                   // 1 if device lost
 wgpu_lost_msg(out: [u8]) -> u32

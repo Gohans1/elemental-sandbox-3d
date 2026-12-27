@@ -112,6 +112,8 @@
   let audioNext = 0;
   let lastMeasure = [0, 0, 0, 0];
   let swapViewSlot = 0;
+  let pipelinesPending = 0;
+  let pipelinesFailed = false;
 
   // ---------------------------------------------------------------- DOM event mapping
   const KEY_CODES = {
@@ -205,13 +207,24 @@
             : undefined;
         const target = { format: formatOf(format) };
         if (blendDesc) target.blend = blendDesc;
-        const pipe = device.createRenderPipeline({
+        const desc = {
           layout: pl,
           vertex: { module: mod, entryPoint: readStr(vsPtr, vsLen) },
           fragment: { module: mod, entryPoint: readStr(fsPtr, fsLen), targets: [target] },
           primitive: { topology: 'triangle-list', cullMode: cull === 1 ? 'back' : cull === 2 ? 'front' : 'none' },
+        };
+        const handle = addHandle(pipelineTable, null);
+        pipelinesPending += 1;
+        device.createRenderPipelineAsync(desc).then((pipe) => {
+          pipelineTable[handle] = pipe;
+          pipelinesPending -= 1;
+        }).catch((err) => {
+          lastError = String(err?.message || err);
+          console.error('[wgpu pipeline]', lastError);
+          pipelinesFailed = true;
+          pipelinesPending -= 1;
         });
-        return addHandle(pipelineTable, pipe);
+        return handle;
       } catch (err) { lastError = String(err?.message || err); console.error('[wgpu catch]', lastError); return 0; }
     },
     wgpu_create_bg(layout, entriesPtr, len) {
@@ -299,6 +312,7 @@
       } catch (err) { lastError = String(err?.message || err); console.error('[wgpu catch]', lastError); }
     },
     wgpu_on_submitted() { return submittedDone ? 1 : 0; },
+    wgpu_pipelines_ready() { if (pipelinesPending > 0) return 0; return pipelinesFailed ? 2 : 1; },
     wgpu_take_error(out, cap) {
       const msg = lastError;
       lastError = '';
